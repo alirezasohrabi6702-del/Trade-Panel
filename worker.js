@@ -1870,7 +1870,7 @@ html[dir=ltr] .tb button.on{box-shadow:inset 0 -2px 0 var(--acc)}
 <label>دسته‌بندی</label><div class="chipsel" id="catsel"></div>
 <label>قیمت ورود (اختیاری — خالی = نمایش داده نمی‌شود)</label><input class="tp" id="entry" inputmode="decimal" placeholder="مثلاً 0.2462">
 <label>اعلان از طریق</label>
-<div class="ckr"><label class="ck"><input type="checkbox" id="c-tg" checked> 📨 تلگرام</label><label class="ck"><input type="checkbox" id="c-em"> ✉️ ایمیل</label></div><div class="st" id="c-emh" style="margin:4px 0 0"></div>
+<div class="ckr"><label class="ck"><input type="checkbox" id="c-tg" checked> تلگرام</label><label class="ck"><input type="checkbox" id="c-em"> ایمیل</label></div><div class="st" id="c-emh" style="margin:4px 0 0"></div>
 <label>اهداف (TP / SL)</label><div id="trs"></div>
 <button class="lk" id="addT">＋ هدف دیگر</button>
 <button class="go" id="go">ثبت آلارم</button><button class="lk" id="cancel" style="width:100%;color:var(--mut)">انصراف</button>
