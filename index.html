@@ -105,7 +105,7 @@ body.selmode .card{cursor:pointer}
 .wnote{padding:10px 15px 12px;font-size:13px;color:var(--tx2);border-top:1px solid var(--line);white-space:pre-wrap;word-break:break-word;line-height:1.9}
 .stext{padding:11px 15px 13px;font-size:13.5px;line-height:2;color:var(--tx2);white-space:pre-wrap;word-break:break-word;
   border-top:1px solid var(--line);max-height:320px;overflow:auto}
-.tbadd{opacity:.8}.tb .tbsep{flex:none;align-self:stretch;width:1px;margin:10px 6px;background:var(--line)}@media(min-width:920px){.tb .tbsep{width:auto;height:12px;margin:0;border-bottom:1px solid var(--line);background:var(--bg)}}.tb .em{font-size:17px;line-height:1;flex:none}
+.tbadd{opacity:.8}.tb .tbsep{flex:none;align-self:stretch;width:1px;margin:10px 6px;background:var(--line)}.tb .em{font-size:17px;line-height:1;flex:none}
 @media (max-width:520px){.tb.many button{flex:0 0 auto;min-width:66px;padding:6px 8px}}
 .uh{display:flex;align-items:center;gap:8px;margin:2px 0 10px}.uh b{font-size:16px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .uem{font-size:22px;line-height:1}.ust{font-size:11.5px;color:var(--mut)}
@@ -367,28 +367,31 @@ html{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none;scroll-p
 button,.tb,.top,.fab,.seg,.ib{-webkit-user-select:none;user-select:none;touch-action:manipulation}
 main>section:not([hidden]){animation:tabin .18s ease-out}
 @keyframes tabin{from{opacity:0;transform:translateY(6px)}}
-@media(max-width:919px){
-  body{padding-bottom:calc(170px + env(safe-area-inset-bottom))}
-  .tb{position:fixed;z-index:35;left:0;right:0;bottom:0;margin:0;padding:0 6px env(safe-area-inset-bottom);
-    background:color-mix(in srgb,var(--card) 97%,transparent);border-top:1px solid var(--line);border-bottom:0;
-    box-shadow:0 -8px 24px -16px #0007}
-  .tb button{min-height:56px;border-radius:0}
-  .tb button.on,html[dir=ltr] .tb button.on{box-shadow:inset 0 2px 0 var(--acc);background:none}
-  .fab{bottom:calc(72px + env(safe-area-inset-bottom))}
-  #selbar{bottom:calc(76px + env(safe-area-inset-bottom))}
-  .sh{z-index:50}
+/* منوی پایین به‌سبک اپلیکیشن — در همهٔ اندازه‌ها */
+body{padding-bottom:calc(170px + env(safe-area-inset-bottom))}
+.tb{position:fixed;z-index:35;left:0;right:0;bottom:0;margin:0;padding:0 6px env(safe-area-inset-bottom);
+  background:color-mix(in srgb,var(--card) 97%,transparent);border-top:1px solid var(--line);border-bottom:0;
+  box-shadow:0 -8px 24px -16px #0007;-webkit-backdrop-filter:saturate(1.4) blur(10px);backdrop-filter:saturate(1.4) blur(10px)}
+.tb button{min-height:56px;border-radius:0}
+.tb button.on,html[dir=ltr] .tb button.on{box-shadow:inset 0 2px 0 var(--acc);background:none}
+.fab{bottom:calc(72px + env(safe-area-inset-bottom))}
+#selbar{bottom:calc(76px + env(safe-area-inset-bottom))}
+.sh{z-index:50}
+@media(min-width:521px){
+  .tb button{flex-direction:column;gap:3px;font-size:11.5px;line-height:1.3;min-width:76px;padding:6px 12px}
 }
 @media(display-mode:standalone){.top{padding-top:calc(12px + env(safe-area-inset-top))}}
 @media(min-width:920px){
-  body{padding-bottom:48px}
+  body{padding-bottom:150px}
   .w{max-width:1240px;display:grid;grid-template-columns:230px minmax(0,1fr);
     grid-template-areas:"top top" "side main";grid-template-rows:auto minmax(0,1fr);column-gap:28px;padding:0 26px}
   .top{grid-area:top;margin:0 -26px 6px;padding:calc(14px + env(safe-area-inset-top)) 26px 12px}
   .side{grid-area:side;align-self:start;position:sticky;top:88px;display:flex;flex-direction:column;gap:14px;margin-top:16px}
-  .tb{flex-direction:column;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--card);overflow:hidden}
-  .tb button{justify-content:flex-start;min-height:44px;padding:10px 14px;font-size:13.5px;border-bottom:1px solid var(--line);flex:none}
-  .tb button:last-child{border-bottom:0}
-  .tb button.on{box-shadow:inset -3px 0 0 var(--acc);background:var(--accS)}
+  .tb{left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:min(980px,calc(100vw - 48px));
+    bottom:max(16px,env(safe-area-inset-bottom));padding:0 8px;border:1px solid var(--line2);border-radius:18px;
+    background:color-mix(in srgb,var(--card) 94%,transparent);box-shadow:0 14px 40px -14px #000b,0 2px 8px -2px #0004}
+  .tb button{min-height:58px;min-width:84px;font-size:12px}
+  .tb button.on,html[dir=ltr] .tb button.on{box-shadow:inset 0 2px 0 var(--acc);background:none}
   .mk{display:block;overflow:visible;margin:0;padding:14px;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
   .mk h3{display:block;font-size:11.5px;font-weight:700;color:var(--mut);margin-bottom:8px}
   .mr{justify-content:space-between;width:100%;border:0;background:none;border-top:1px solid var(--line);border-radius:0;padding:9px 2px}
@@ -397,19 +400,17 @@ main>section:not([hidden]){animation:tabin .18s ease-out}
   #list,#slist,#wlist,#plist,#glist,#klist{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px;align-items:start}
   #list .card,#list .msg,#slist .card,#wlist .card,#slist .msg,#wlist .msg{margin:0}
   .ph{margin:0}
-  #selbar{left:auto;right:max(26px,calc(50% - 620px + 26px));transform:none;bottom:92px}
+  #selbar{left:auto;right:max(26px,calc(50% - 620px + 26px));transform:none;bottom:160px}
   #selbar .lk{padding:8px 12px}
-  .fab{left:auto;right:max(26px,calc(50% - 620px + 26px));transform:none;bottom:26px}
+  .fab{left:auto;right:max(26px,calc(50% - 620px + 26px));transform:none;bottom:98px}
   .fab:active{transform:scale(.96)}
   #fstx{min-height:260px}
 }
 html[dir=ltr] .dh{padding:4px 2px 4px 0}
 html[dir=ltr] .mr b{padding-left:0;padding-right:12px}
 html[dir=ltr] .mr b:before{left:auto;right:0}
-html[dir=ltr] .tb button.on{box-shadow:inset 0 -2px 0 var(--acc)}
-@media(min-width:920px){html[dir=ltr] .tb button.on{box-shadow:inset 3px 0 0 var(--acc)}}
 </style><script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>html,body{min-height:100%;height:100%;}body{min-height:100dvh;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}#lg{display:none!important}#ss .sg:has(#em),#ss .sg:has(#tgt),#ss .sp[data-p="a"] .sg:has(#ae),#ss .sp[data-p="a"] .sg:has(#ap){display:none!important}#ss .sp[data-p="a"] .sg:has(#acu) .st,#ac,#out{display:none!important}</style>
+<style>html,body{min-height:100%;height:100%;}body{min-height:100dvh;padding-top:env(safe-area-inset-top)}#lg{display:none!important}#ss .sg:has(#em),#ss .sg:has(#tgt),#ss .sp[data-p="a"] .sg:has(#ae),#ss .sp[data-p="a"] .sg:has(#ap){display:none!important}#ss .sp[data-p="a"] .sg:has(#acu) .st,#ac,#out{display:none!important}</style>
 </head><body>
 <script>(function(){const t=window.Telegram?.WebApp;if(!t)return;t.ready();t.expand();try{t.setHeaderColor('#080d1b');t.setBackgroundColor('#080d1b');t.setBottomBarColor('#080d1b');if(typeof t.requestFullscreen==='function'&&!t.isFullscreen){const p=t.requestFullscreen();p?.catch?.(()=>t.expand())}}catch(e){}const sync=()=>{const h=t.viewportStableHeight||t.viewportHeight;if(h)document.documentElement.style.setProperty('--tg-viewport-height',h+'px')};sync();t.onEvent?.('viewportChanged',sync);t.onEvent?.('fullscreenChanged',sync)})();</script>
 <div class="bgfx" aria-hidden="true"></div>
