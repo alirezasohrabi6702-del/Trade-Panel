@@ -646,6 +646,35 @@ async function isLoggedIn(request, auth) {
   return safeEqual(await hmacHex(auth.secret, m[1] + "|" + auth.user), m[2]);
 }
 
+// Telegram Mini App login. The same panel opens inside Telegram from the bot's menu button; Telegram then hands the page
+// signed "initData", which the page sends on every request in the X-Telegram-Init-Data header (no cookie needed, so it also works in
+// Telegram Web's iframe). It is trusted only when it is signed with THIS bot's token, is fresh, and belongs to a chat the alerts go to.
+const TG_AUTH_MAX_AGE = 86400; // seconds
+async function hmacRaw(key, msg) {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, typeof msg === "string" ? _enc.encode(msg) : msg));
+}
+async function isTelegramOwner(request, env, auth) {
+  const raw = request.headers.get("X-Telegram-Init-Data");
+  if (!raw || !auth || raw.length > 4096) return false;
+  const token = await tgToken(env);
+  if (!token) return false;
+  const params = new URLSearchParams(raw), hash = params.get("hash");
+  if (!hash || !/^[0-9a-f]{64}$/.test(hash)) return false;
+  params.delete("hash");
+  const secret = await hmacRaw(_enc.encode("WebAppData"), token); // HMAC-SHA256 of the bot token, keyed with the constant "WebAppData"
+  const sign = async (p) => toHex(await hmacRaw(secret, [...p.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([k, v]) => k + "=" + v).join("\n")));
+  let good = safeEqual(await sign(params), hash);
+  // Telegram's docs don't say whether the newer "signature" field is part of the signed string: accept either (both need the bot token).
+  if (!good && params.has("signature")) { const q = new URLSearchParams(params); q.delete("signature"); good = safeEqual(await sign(q), hash); }
+  if (!good) return false;
+  const age = Date.now() / 1000 - Number(params.get("auth_date"));
+  if (!(age > -300 && age < TG_AUTH_MAX_AGE)) return false;
+  let user = null;
+  try { user = JSON.parse(params.get("user") || "null"); } catch (e) { return false; }
+  return !!(user && user.id) && (await chatIds(env)).includes(String(user.id));
+}
+
 // Best-effort brute-force guard (per isolate): 5 wrong logins -> 10 minutes lock for that IP.
 const _fails = new Map();
 async function rateLimitKey(ip) {
@@ -869,7 +898,7 @@ async function handleApi(request, env, url) {
   const auth = await kvGetJSON(env, "auth", null);
   const ip = request.headers.get("CF-Connecting-IP") || "x";
   const sess = (c) => ({ "set-cookie": cookie(c, SESSION_DAYS * 86400) });
-  const loggedIn = await isLoggedIn(request, auth);
+  const loggedIn = (await isLoggedIn(request, auth)) || (await isTelegramOwner(request, env, auth));
 
   if (M === "GET" && p === "/api/auth/state") return jsonRes({ registered: !!auth, loggedIn, user: loggedIn ? auth.user : "", mail: await mailReady(env), legacy: !!auth && !okUser(auth.user) });
   if (M === "POST" && p === "/api/logout") return jsonRes({ ok: true }, 200, { "set-cookie": cookie("", 0) });
@@ -997,9 +1026,24 @@ async function handleApi(request, env, url) {
   // Telegram bot settings: only the bot token is needed. The chat is found automatically from the /start the owner sends.
   if (p.startsWith("/api/tg")) {
     const t = await kvGetJSON(env, "tg", {});
-    const GREET = (await kvGetJSON(env, "settings", {})).lang === "en" ? "✅ Bot connected to the alerts panel. Alerts will arrive here from now on." : "✅ ربات به پنل آلارم وصل شد. از این به بعد اعلان‌ها همین‌جا می‌آیند.";
-    const view = (x) => ({ connected: !!(x.token && x.chat), hasToken: !!x.token, bot: x.bot || "", link: x.token && !x.chat && x.bot ? "https://t.me/" + x.bot + "?start=" + x.code : "", viaEnv: !!env.TELEGRAM_TOKEN && !x.token });
-    if (M === "GET" && p === "/api/tg") return jsonRes(view(t));
+    const en = (await kvGetJSON(env, "settings", {})).lang === "en";
+    const GREET = en
+      ? "✅ Bot connected to the alerts panel. Alerts will arrive here from now on.\nOpen the panel with the button below or the bot's menu button."
+      : "✅ ربات به پنل آلارم وصل شد. از این به بعد اعلان‌ها همین‌جا می‌آیند.\nپنل را با دکمهٔ زیر یا دکمهٔ منوی ربات باز کن.";
+    // The same panel opens inside Telegram (Mini App) from this bot: a "Open panel" button under the greeting + the bot's menu button for the owner's chat.
+    const PANEL = url.origin + "/";
+    const panelBtn = { inline_keyboard: [[{ text: en ? "Open panel" : "باز کردن پنل", web_app: { url: PANEL } }]] };
+    const setMenu = async (x) => {
+      if (!x.token || !x.chat) return;
+      const r = await apiCall(env, "setChatMenuButton", { chat_id: x.chat, menu_button: { type: "web_app", text: en ? "Alerts panel" : "پنل آلارم", web_app: { url: PANEL } } }, x.token);
+      if (r.ok) x.menu = PANEL;
+    };
+    const view = (x) => ({ connected: !!(x.token && x.chat), hasToken: !!x.token, bot: x.bot || "", link: x.token && !x.chat && x.bot ? "https://t.me/" + x.bot + "?start=" + x.code : "", viaEnv: !!env.TELEGRAM_TOKEN && !x.token, menu: !!x.menu });
+    if (M === "GET" && p === "/api/tg") {
+      // Chats connected before this feature existed get the menu button the first time the settings are opened.
+      if (t.token && t.chat && !t.menu) { await setMenu(t); if (t.menu) await kvSetJSON(env, "tg", t); }
+      return jsonRes(view(t));
+    }
     if (M === "POST" && p === "/api/tg/token") {
       const token = String((await body()).token || "").trim();
       if (!/^\d{5,}:[\w-]{20,}$/.test(token)) return jsonRes({ error: "invalid token format" }, 400);
@@ -1021,8 +1065,9 @@ async function handleApi(request, env, url) {
       const hit = msgs.find((u) => String(u.message.text || "").includes(t.code));
       if (hit) {
         t.chat = hit.message.chat.id; t.cands = [];
+        await setMenu(t);
         await kvSetJSON(env, "tg", t);
-        await apiCall(env, "sendMessage", { chat_id: t.chat, text: GREET }, t.token);
+        await apiCall(env, "sendMessage", { chat_id: t.chat, text: GREET, reply_markup: panelBtn }, t.token);
         return jsonRes(view(t));
       }
       // No message carried our code (e.g. Start was pressed before the token was saved): let the owner pick the chat.
@@ -1038,11 +1083,17 @@ async function handleApi(request, env, url) {
       const c = (t.cands || []).find((x) => String(x.id) === id);
       if (!t.token || !c) return jsonRes({ error: "invalid chat" }, 400);
       t.chat = c.id; t.cands = [];
+      await setMenu(t);
       await kvSetJSON(env, "tg", t);
-      await apiCall(env, "sendMessage", { chat_id: t.chat, text: GREET }, t.token);
+      await apiCall(env, "sendMessage", { chat_id: t.chat, text: GREET, reply_markup: panelBtn }, t.token);
       return jsonRes(view(t));
     }
-    if (M === "POST" && p === "/api/tg/disconnect") { await kvSetJSON(env, "tg", {}); return jsonRes(view({})); }
+    if (M === "POST" && p === "/api/tg/disconnect") {
+      // Take the panel button off the bot's menu again (best effort) before forgetting the connection.
+      if (t.token && t.chat && t.menu) await apiCall(env, "setChatMenuButton", { chat_id: t.chat, menu_button: { type: "default" } }, t.token);
+      await kvSetJSON(env, "tg", {});
+      return jsonRes(view({}));
+    }
   }
 
   if (p === "/api/cats" || /^\/api\/cats\/(\d+)$/.test(p)) {
@@ -1758,7 +1809,15 @@ html[dir=ltr] .mr b{padding-left:0;padding-right:12px}
 html[dir=ltr] .mr b:before{left:auto;right:0}
 html[dir=ltr] .tb button.on{box-shadow:inset 0 -2px 0 var(--acc)}
 @media(min-width:920px){html[dir=ltr] .tb button.on{box-shadow:inset 3px 0 0 var(--acc)}}
-</style></head><body>
+</style>
+<style>html.tg,html.tg body{min-height:100%;height:100%}html.tg body{min-height:100dvh;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}html.tg #out{display:none!important}</style>
+<script>
+/* Telegram Mini App: opened from the bot's menu button, Telegram puts signed initData in the URL hash. It is sent with every request
+   (tgFetch) so the owner is logged in without a password; outside Telegram nothing here does anything. */
+var TGINIT=(function(){try{var d=new URLSearchParams(location.hash.slice(1)).get('tgWebAppData');if(d){try{sessionStorage.setItem('tgi',d)}catch(e){}return d}return sessionStorage.getItem('tgi')||''}catch(e){return ''}})();
+function tgFetch(u,o){o=o||{};if(TGINIT)o.headers=Object.assign({},o.headers,{'X-Telegram-Init-Data':TGINIT});return fetch(u,o)}
+if(TGINIT){document.documentElement.classList.add('tg');var _tgs=document.createElement('script');_tgs.src='https://telegram.org/js/telegram-web-app.js';_tgs.onload=function(){try{var t=window.Telegram&&window.Telegram.WebApp;if(!t)return;t.ready();t.expand();try{var bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()||'#080d1b';t.setHeaderColor(bg);t.setBackgroundColor(bg);if(t.setBottomBarColor)t.setBottomBarColor(bg);if(typeof t.requestFullscreen==='function'&&!t.isFullscreen){var p=t.requestFullscreen();if(p&&p.catch)p.catch(function(){t.expand()})}}catch(e){}var sync=function(){var h=t.viewportStableHeight||t.viewportHeight;if(h)document.documentElement.style.setProperty('--tg-viewport-height',h+'px')};sync();if(t.onEvent){t.onEvent('viewportChanged',sync);t.onEvent('fullscreenChanged',sync)}}catch(e){}};document.head.appendChild(_tgs)}
+</script></head><body>
 <div class="bgfx" aria-hidden="true"></div>
 <div class="w">
 <header class="top">
@@ -2055,8 +2114,8 @@ function trNode(n){if(n.nodeType===3){const v=T(n.nodeValue);if(v!==n.nodeValue)
  n.childNodes.forEach(trNode)}
 if(LANG==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';document.title=T(document.title);trNode(document.body);
  new MutationObserver(ms=>{for(const m of ms){if(m.type==='characterData')trNode(m.target);else m.addedNodes.forEach(trNode)}}).observe(document.body,{childList:true,subtree:true,characterData:true})}
-function syncLang(){fetch('/api/lang',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({lang:LANG})}).catch(()=>{})}
-function setLang(l){try{localStorage.setItem('lang',l)}catch(e){}fetch('/api/lang',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({lang:l})}).catch(()=>{}).finally(()=>location.reload())}
+function syncLang(){tgFetch('/api/lang',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({lang:LANG})}).catch(()=>{})}
+function setLang(l){try{localStorage.setItem('lang',l)}catch(e){}tgFetch('/api/lang',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({lang:l})}).catch(()=>{}).finally(()=>location.reload())}
 const $=s=>document.querySelector(s);
 function applyTheme(){let m='system';try{m=localStorage.getItem('theme')||'system'}catch(e){}if(m!=='light'&&m!=='dark')m='system';const t=m==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):m;const h=document.documentElement;h.setAttribute('data-theme',t);h.setAttribute('data-tmode',m);try{document.querySelectorAll('meta[name="theme-color"]').forEach(x=>x.remove());const mm=document.createElement('meta');mm.setAttribute('name','theme-color');mm.setAttribute('content',t==='light'?'#f1f2fa':'#0a0c12');document.head.appendChild(mm)}catch(e){}}
 applyTheme();
@@ -2064,7 +2123,7 @@ try{matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>{l
 let _tmT=0;function themeFx(){const h=document.documentElement;h.classList.add('theming');clearTimeout(_tmT);_tmT=setTimeout(()=>h.classList.remove('theming'),420)}
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=v=>v==null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?2:v>=1?4:6});
-async function api(m,p,b){const r=await fetch(p,{method:m,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
+async function api(m,p,b){const r=await tgFetch(p,{method:m,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
  if(r.status===401&&p!=='/api/login'){try{localStorage.removeItem('acache')}catch(e){}showLogin();throw new Error('401 unauthorized')}
  if(!r.ok){let t='';try{t=(await r.json()).error||''}catch(e){}throw new Error(r.status+(t?' '+t:''))}return r.json()}
 function fld(n,k){for(const x of String(n||'').split('\n')){const i=x.indexOf(':');if(i>0&&x.slice(0,i).trim()===k)return x.slice(i+1).trim()}return ''}
@@ -2363,7 +2422,7 @@ function setMode(m){am=m;codeSent=false;const L=m==='login',R=m==='register',F=m
  $('#lgo').textContent=L?'ورود':'دریافت کد در ایمیل';
  $('#lsw').textContent=L?'رمز را فراموش کردم':'بازگشت به ورود';$('#lsw').hidden=R;
  $('#lge').textContent='';$('#lge').style.color=''}
-async function showLogin(){if(lgOn)return;lgOn=true;let r={registered:true,mail:true};try{r=await(await fetch('/api/auth/state',{credentials:'same-origin'})).json()}catch(e){}
+async function showLogin(){if(lgOn)return;lgOn=true;let r={registered:true,mail:true};try{r=await(await tgFetch('/api/auth/state',{credentials:'same-origin'})).json()}catch(e){}
  mailOk=r.mail!==false;setMode(r.registered?'login':'register');$('#lg').classList.add('on');setTimeout(()=>$('#lu').focus(),50)}
 function done(){['#pw','#pw2','#lc','#lkey'].forEach(i=>$(i).value='');lgOn=false;closeSh('#lg');$('#lgo').disabled=false;load();checkLegacy()}
 async function doAuth(){const b=$('#lgo'),u=$('#lu').value.trim(),pw=$('#pw').value,e=$('#lge');e.textContent='';e.style.color='';
@@ -2578,7 +2637,8 @@ export default {
           "cache-control": "no-cache",
           etag: HTML_ETAG,
           "x-robots-tag": "noindex, nofollow",
-          "x-frame-options": "DENY",
+          // Only Telegram (Web) may frame the panel, so it can run as a Mini App; nobody else can.
+          "content-security-policy": "frame-ancestors 'self' https://telegram.org https://*.telegram.org",
           ...SEC_HEADERS,
         },
       });

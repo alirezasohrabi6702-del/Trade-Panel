@@ -233,6 +233,7 @@ For GitHub Actions deployments, push your changes to your fork, then open **Acti
 ## First use
 
 - **Web version:** Open your Worker URL, register with email, and verify your address. To receive Telegram notifications, connect your own bot in the panel settings.
+- **The same panel inside Telegram (on the same bot):** once the bot is connected, an “Alerts panel” menu button appears next to the message box and the welcome message has an “Open panel” button. It opens this very site (same Cloudflare version, same data) inside Telegram and signs you in without a password. Only the chat you connected to the bot is allowed in. If you connected the bot before this feature existed, open the panel's Settings once to create the button. No separate Mini App or BotFather setup is needed.
 - **Telegram Mini App:** Open your bot, press **Start**, and select the Mini App button.
 
 ### Create your first alert

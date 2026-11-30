@@ -11,7 +11,7 @@
 - اگر کلیدی لو رفت: در BotFather توکن را Revoke کن، در Cloudflare و Resend کلید جدید بساز.
 
 ## چه چیزهایی انجام شده
-رمزها با PBKDF2-SHA256 (۱۰۰هزار دور + salt) هش می‌شوند، نشست با کوکی HttpOnly/Secure/SameSite=Strict و امضای HMAC، قفل موقت بعد از چند ورود ناموفق، کد ایمیل با سقف تلاش، و هدرهای `nosniff`، `no-referrer`، `HSTS`، `X-Frame-Options: DENY` و `noindex`.
+رمزها با PBKDF2-SHA256 (۱۰۰هزار دور + salt) هش می‌شوند، نشست با کوکی HttpOnly/Secure/SameSite=Strict و امضای HMAC، قفل موقت بعد از چند ورود ناموفق، کد ایمیل با سقف تلاش، و هدرهای `nosniff`، `no-referrer`، `HSTS` و `noindex`، و اجازه‌ی فریم شدن فقط برای دامنه‌های تلگرام (`frame-ancestors`). ورود از داخل تلگرام فقط با `initData` امضاشده‌ی همین ربات، تازه (کمتر از ۲۴ ساعت) و متعلق به چتی که به ربات وصل کرده‌ای پذیرفته می‌شود؛ پس توکن ربات مثل رمز نگه‌داری شود (اگر لو رفت در BotFather Revoke کن).
 
 ## گزارش آسیب‌پذیری
 لطفاً مشکل امنیتی را به‌صورت عمومی در Issue ننویس. از بخش **Security → Report a vulnerability** همین مخزن در گیت‌هاب گزارش بده.
@@ -20,6 +20,6 @@
 
 <div dir="ltr">
 
-Everyone who deploys this runs it on **their own** Cloudflare account; data stays in their own KV/D1. This repository contains no tokens, IDs or personal e-mails. Register right after deploying (or set `OWNER_EMAIL`), keep all secrets in GitHub Secrets, and report vulnerabilities privately via **Security → Report a vulnerability**.
+Everyone who deploys this runs it on **their own** Cloudflare account; data stays in their own KV/D1. This repository contains no tokens, IDs or personal e-mails. Register right after deploying (or set `OWNER_EMAIL`), keep all secrets in GitHub Secrets, and report vulnerabilities privately via **Security → Report a vulnerability**. Opening the panel inside Telegram signs in only with fresh (under 24 h) `initData` signed by your own bot for the chat you connected, and only Telegram domains may frame the page (`frame-ancestors`); treat the bot token like a password and revoke it in BotFather if it leaks.
 
 </div>
