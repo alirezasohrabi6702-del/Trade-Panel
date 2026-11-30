@@ -280,13 +280,17 @@ async function checkPricesOnce(env) {
   _lastInfo = { pending: pending.length, missing: [] };
   if (pending.length === 0) return [];
 
-  const coinsP = [...new Set(pending.map((a) => a.coin))].sort((x, y) => {
-    const age = (coin) => Math.min(...pending.filter((a) => a.coin === coin).map((a) => {
-      const t = Date.parse(a.last_checked || "");
-      return Number.isFinite(t) ? t : 0;
-    }));
-    return age(x) - age(y);
-  }).slice(0, 3);
+  // Subrequest budget = at most 3 coins per tick. Which 3? A stateless round-robin: coins are sorted by name and a window of 3
+  // slides forward every minute, so every coin is checked in turn (n coins -> each one every ~n/3 minutes) with ZERO extra KV writes.
+  // (Choosing "oldest last_checked" does not work here: last_checked is only persisted when something else changed, so alerts that
+  // never write — e.g. Long/Short with an entry price — stayed "oldest" forever and starved every other coin.)
+  const MAX_COINS_PER_TICK = 3;
+  const allCoins = [...new Set(pending.map((a) => a.coin))].sort();
+  let coinsP = allCoins;
+  if (allCoins.length > MAX_COINS_PER_TICK) {
+    const start = (Math.floor(Date.now() / 60000) * MAX_COINS_PER_TICK) % allCoins.length;
+    coinsP = Array.from({ length: MAX_COINS_PER_TICK }, (_, i) => allCoins[(start + i) % allCoins.length]);
+  }
   const priceMap = {};
   await Promise.all(coinsP.map(async (coin) => { priceMap[coin] = await getPrice(coin); }));
 
