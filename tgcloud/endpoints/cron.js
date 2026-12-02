@@ -1,6 +1,7 @@
 import { db, api, EndpointError, fetch } from 'sdk';
 import { eq, and } from 'sdk/db';
 import { miniUsers, userState } from '../schema.js';
+import { idxName, getIndexValue, idxText } from '../lib/market-index.js';
 
 const NL = String.fromCharCode(10);
 const reject = (message) => { throw new EndpointError(message, { code: 'FORBIDDEN' }); };
@@ -30,6 +31,7 @@ async function tryPrice(url,pick) {
   } catch { return null; }
 }
 async function priceFor(symbol) {
+  const ix=idxName(symbol);if(ix)return getIndexValue(ix);
   const x=splitCoin(symbol)||{base:String(symbol||'').toUpperCase(),perp:false},c=x.base;
   const sources=x.perp?[
     ['https://api.bybit.com/v5/market/tickers?category=linear&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
@@ -52,6 +54,7 @@ async function priceFor(symbol) {
   return values.find(value=>value!==null)??null;
 }
 async function getCandles(coin) {
+  if(idxName(coin))return null;
   const c=(splitCoin(coin)||{base:String(coin||'').toUpperCase()}).base;
   const sources=[
     ['https://api.bybit.com/v5/market/kline?category=linear&symbol='+c+'USDT&interval=1&limit=3',d=>d?.result?.list],
@@ -130,7 +133,7 @@ export default async function (_input,ctx) {
         const lang=(await read(user.userId,'settings',{})).lang||'fa';
         const heading=kind==='tp'?(lang==='en'?'✅ TP hit':'✅ تارگت رسید'):kind==='sl'?(lang==='en'?'🛑 Stop-loss hit':'🛑 استاپ خورد'):kind==='en'?(lang==='en'?'🚪 Entry reached':'🚪 به نقطه ورود رسید'):(lang==='en'?'🔔 Price target reached':'🔔 قیمت به هدف رسید');
         const dir=direction?(direction==='long'?'🟢 Long':'🔴 Short'):'';
-        const message=[heading,alert.coin+(dir?' '+dir:''),(lang==='en'?'Target: ':'🎯 تارگت: ')+numberText(level),(lang==='en'?'Current: ':'💹 قیمت فعلی: ')+numberText(price),entry!=null?(lang==='en'?'Entry: ':'ورود: ')+numberText(entry):''].filter(Boolean).join(NL);
+        const message=[heading,alert.coin+(dir?' '+dir:''),(lang==='en'?'Target: ':'🎯 تارگت: ')+idxText(alert.coin,numberText(level)),(lang==='en'?'Current: ':'💹 قیمت فعلی: ')+idxText(alert.coin,numberText(price)),entry!=null?(lang==='en'?'Entry: ':'ورود: ')+idxText(alert.coin,numberText(entry)):''].filter(Boolean).join(NL);
         try{
           await api.sendMessage({chat_id:user.userId,text:message,disable_web_page_preview:true});
           alert.triggered=alert.triggered||[];alert.triggered.push(tid);

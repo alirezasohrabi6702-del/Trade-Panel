@@ -2,6 +2,7 @@ import { db, api, EndpointError, fetch } from 'sdk';
 import { eq, and } from 'sdk/db';
 import { userState, miniUsers } from '../schema.js';
 import runCron from './cron.js';
+import { idxName, getIndexValue } from '../lib/market-index.js';
 
 const fail = (message, status = 400) => { throw new EndpointError(message, { status }); };
 async function read(userId, key, fallback) {
@@ -18,6 +19,7 @@ const parseNote = (note) => Object.fromEntries(String(note || '').split('\n').ma
   const i = line.indexOf(':'); return i < 0 ? ['', ''] : [line.slice(0, i).trim(), line.slice(i + 1).trim()];
 }).filter(([k]) => k));
 function normalizeCoin(raw) {
+  const ix = idxName(raw); if (ix) return ix;
   const c = String(raw || '').toUpperCase().replace(/[\s\/_-]/g, '');
   const m = /^([A-Z0-9]{1,12}?)(?:USDT)?(\.P)?$/.exec(c);
   if (!m) return '';
@@ -25,6 +27,7 @@ function normalizeCoin(raw) {
   return m[1] + (m[2] || stocks.has(m[1]) ? 'USDT.P' : '');
 }
 async function priceFor(symbol) {
+  const ix = idxName(symbol); if (ix) return getIndexValue(ix);
   const c = symbol.replace(/USDT\.P$|USDT$/,'');
   const perp = symbol.endsWith('.P');
   const sources = perp ? [

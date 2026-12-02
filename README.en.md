@@ -248,6 +248,7 @@ The web version uses Cloudflare KV by default. You can optionally configure D1 b
 
 - **Coins:** Enter the symbol only (`BTC`, `ETH`, etc.).
 - **Stocks:** Enter the ticker only (`AMZN`, `TSLA`, `NVDA`, etc.). The app appends `USDT.P` and retrieves the price from futures markets. Symbols ending in `.P` are also treated as perpetual contracts.
+- **Indices:** `BTC.D`, `ETH.D`, `USDT.D`, `USDC.D`, `OTHERS.D` (dominance, in percent) and `TOTAL`, `TOTAL2`, `TOTAL3` (market cap, in billions of USD; `3500` means 3.5T). Set alerts on them like on a coin. Values are computed from the top-125 coins by market cap (the TradingView method) and can differ from TradingView by a few tenths of a percent.
 - In **Settings → Logs**, a green “Everything is healthy” message indicates that checks are working. Otherwise, the log explains the issue, such as a symbol whose price could not be retrieved.
 
 ## Install on your phone or computer

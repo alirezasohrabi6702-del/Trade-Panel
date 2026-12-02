@@ -27,8 +27,25 @@ function splitCoin(raw) {
 }
 // What gets stored: stocks automatically get the USDT.P suffix (the format exchanges list them in).
 function normalizeCoin(raw) {
+  const ix = idxName(raw);
+  if (ix) return ix;
   const x = splitCoin(raw);
   return x ? x.base + (x.perp ? "USDT.P" : "") : "";
+}
+
+// Market indices (TradingView CRYPTOCAP style) can be used like a coin: BTC.D, ETH.D, USDT.D, USDC.D, OTHERS.D (dominance, in %)
+// and TOTAL, TOTAL2, TOTAL3 (market cap in billions of USD, so 3500 = 3.5T). Same method as TradingView: the top-125 coins by market cap.
+const INDEX_UNITS = { "BTC.D": "%", "ETH.D": "%", "USDT.D": "%", "USDC.D": "%", "OTHERS.D": "%", TOTAL: "B", TOTAL2: "B", TOTAL3: "B" };
+const INDEX_ALIASES = { BTCD: "BTC.D", ETHD: "ETH.D", USDTD: "USDT.D", USDCD: "USDC.D", OTHERSD: "OTHERS.D" };
+function idxName(raw) {
+  let c = String(raw || "").toUpperCase().replace(/[\s\/_-]/g, "").replace(/^CRYPTOCAP:/, "");
+  c = INDEX_ALIASES[c] || c;
+  return Object.prototype.hasOwnProperty.call(INDEX_UNITS, c) ? c : "";
+}
+// "59.43%" / "$2,621.04B" — the unit shown next to an index value.
+function idxText(coin, text) {
+  const u = INDEX_UNITS[coin];
+  return u === "%" ? text + "%" : u === "B" ? "$" + text + "B" : text;
 }
 
 
@@ -201,6 +218,58 @@ async function getSpot(c) {
   });
 }
 
+// ---- Market indices: ONE request (top-125 coins by market cap) feeds every index. Only this single basis is used: mixing sources
+// would make the values jump and fire false alerts. The edge caches the answer for 60 s (CoinGecko's free tier is rate-limited) and the
+// last good snapshot is reused for up to 15 min if the source is briefly unavailable.
+const INDEX_URL = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=125&page=1&sparkline=false";
+const INDEX_TTL_MS = 45000, INDEX_STALE_MS = 15 * 60000, INDEX_RETRY_MS = 15000;
+function computeIndexSnapshot(rows) {
+  if (!Array.isArray(rows)) return null;
+  const caps = rows.map((r) => ({ id: String((r && r.id) || ""), c: Number(r && r.market_cap) }))
+    .filter((x) => x.id && Number.isFinite(x.c) && x.c > 0).sort((a, b) => b.c - a.c).slice(0, 125);
+  const cap = (id) => { const x = caps.find((y) => y.id === id); return x ? x.c : 0; };
+  const total = caps.reduce((s, x) => s + x.c, 0), btc = cap("bitcoin"), eth = cap("ethereum");
+  if (caps.length < 100 || !btc || !eth || !(total > btc + eth)) return null;
+  const top10 = caps.slice(0, 10).reduce((s, x) => s + x.c, 0), r2 = (v) => Math.round(v * 100) / 100;
+  return {
+    "BTC.D": r2((btc / total) * 100), "ETH.D": r2((eth / total) * 100), "USDT.D": r2((cap("tether") / total) * 100),
+    "USDC.D": r2((cap("usd-coin") / total) * 100), "OTHERS.D": r2(((total - top10) / total) * 100),
+    TOTAL: r2(total / 1e9), TOTAL2: r2((total - btc) / 1e9), TOTAL3: r2((total - btc - eth) / 1e9),
+  };
+}
+async function fetchIndexSnapshot() {
+  try {
+    const res = await fetch(INDEX_URL, {
+      headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" },
+      signal: AbortSignal.timeout(5000),
+      cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 60, "300-599": 0 } },
+    });
+    if (!res.ok) { console.log("[index] coingecko HTTP " + res.status); return null; }
+    const snap = computeIndexSnapshot(await res.json());
+    if (!snap) console.log("[index] coingecko payload not usable");
+    return snap;
+  } catch (e) {
+    console.log("[index] coingecko " + String((e && e.message) || e).slice(0, 100));
+    return null;
+  }
+}
+let _ix = { v: null, t: 0, f: 0, p: null };
+async function getIndexSnapshot() {
+  const now = Date.now();
+  if (_ix.v && now - _ix.t < INDEX_TTL_MS) return _ix.v;
+  if (!_ix.p) {
+    if (_ix.f && now - _ix.f < INDEX_RETRY_MS) return _ix.v && now - _ix.t < INDEX_STALE_MS ? _ix.v : null;
+    _ix.p = fetchIndexSnapshot().then((s) => { if (s) { _ix.v = s; _ix.t = Date.now(); } else _ix.f = Date.now(); }, () => { _ix.f = Date.now(); }).then(() => { _ix.p = null; });
+  }
+  await _ix.p;
+  return _ix.v && Date.now() - _ix.t < INDEX_STALE_MS ? _ix.v : null;
+}
+async function getIndexValue(name) {
+  const snap = await getIndexSnapshot();
+  const v = snap ? snap[name] : null;
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
 // Short in-isolate cache (+ shared in-flight requests): the panel, the cron and tab switches never ask an exchange twice within a few seconds.
 const _pc = new Map();
 const PRICE_TTL_MS = 8000;
@@ -213,6 +282,8 @@ function getPrice(coin) {
   return e.p;
 }
 async function getPriceRaw(coin) {
+  const ix = idxName(coin);
+  if (ix) return getIndexValue(ix);
   const x = splitCoin(coin) || { base: coin.toUpperCase(), perp: false };
   const c = x.base;
   if (x.perp) return getPerp(c);
@@ -242,6 +313,7 @@ function parseNote(note) {
 
 // High/low of the last few 1-minute candles: a wick that touched a target between two cron ticks still fires the alert.
 async function getCandles(coin) {
+  if (idxName(coin)) return null;
   const c = (splitCoin(coin) || { base: coin.toUpperCase() }).base;
   const srcs = [
     [`https://api.bybit.com/v5/market/kline?category=linear&symbol=${c}USDT&interval=1&limit=3`, (d) => d?.result?.list],
@@ -435,11 +507,12 @@ async function runScheduledCheck(env) {
       const dirTxt = dl === "long" || dl === "لانگ" ? "🟢 Long" : dl === "short" || dl === "شورت" ? "🔴 Short" : dir;
       const head = { tp: Lb("✅ TP رسید", "✅ TP hit"), sl: Lb("🛑 استاپ خورد", "🛑 Stop-loss hit"), en: Lb("🚪 به نقطه‌ی ورود رسید", "🚪 Entry reached") }[kind] || Lb("🔔 تریگر خورد", "🔔 Triggered");
       const who = a.coin + (dirTxt ? " " + dirTxt : "");
-      const rows = [[Lb("🎯 تارگت: ", "🎯 Target: "), num(t.price)], [Lb("💵 قیمت الان: ", "💵 Price now: "), num(price)]];
+      const u = (v) => idxText(a.coin, num(v));
+      const rows = [[Lb("🎯 تارگت: ", "🎯 Target: "), u(t.price)], [Lb("💵 قیمت الان: ", "💵 Price now: "), u(price)]];
       if (kind === "tp" || kind === "sl") {
         const dp = ((price - t.price) / t.price) * 100;
         rows.push([Lb("📏 فاصله: ", "📏 Distance: "), (dp > 0 ? "+" : dp < 0 ? "-" : "") + Math.abs(dp).toFixed(2) + Lb("٪", "%")]);
-        if (entry !== null && entry !== undefined) rows.push([Lb("🚪 ورود: ", "🚪 Entry: "), num(entry)]);
+        if (entry !== null && entry !== undefined) rows.push([Lb("🚪 ورود: ", "🚪 Entry: "), u(entry)]);
       }
       const note = fields["توضیحات"] || "";
       const md = ["*" + esc(a.coin) + "*"], plain = [a.coin];
@@ -1171,7 +1244,7 @@ async function handleApi(request, env, url) {
     const out = {};
     await Promise.all(coins.map(async (c) => {
       out[c] = await getPrice(c);
-      if (out[c] == null) {
+      if (out[c] == null && !idxName(c)) {
         try {
           const r = await fetch("https://www.okx.com/api/v5/market/ticker?instId=" + c + "-USDT", { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(2500) });
           out["_why_" + c] = "okx " + r.status + " " + (await r.text()).slice(0, 70);
@@ -1934,7 +2007,7 @@ if(TGINIT){document.documentElement.classList.add('tg');var _tgs=document.create
 </div>
 <div class="sh" id="sh" role="dialog" aria-modal="true"><div class="pn">
 <div class="pnh">ثبت آلارم</div>
-<label style="margin-top:0">کوین</label><input id="coin" placeholder="BTC" autocapitalize="characters" autocomplete="off">
+<label style="margin-top:0">کوین</label><input id="coin" placeholder="BTC" autocapitalize="characters" autocomplete="off"><div class="st" id="coinh" style="margin:4px 0 0"></div>
 <label>جهت (اختیاری)</label><div class="seg" id="seg"><button data-d="" class="on">بدون جهت</button><button data-d="long">Long</button><button data-d="short">Short</button></div>
 <label>دسته‌بندی</label><div class="chipsel" id="catsel"></div>
 <label>قیمت ورود (اختیاری — خالی = نمایش داده نمی‌شود)</label><input class="tp" id="entry" inputmode="decimal" placeholder="مثلاً 0.2462">
@@ -2095,6 +2168,7 @@ const I18N=Object.assign(Object.create(null),{"حرکت به چپ": "Scroll left
 Object.assign(I18N,{'پوزیشنها':'Positions','پوزیشن جدید':'New position','ویرایش پوزیشن':'Edit position','پوزیشنی ثبت نشده.':'No positions yet.','با دکمه ＋ بالای صفحه اولین پوزیشن را بنویس.':'Use the + button at the top to write your first position.','مثلاً BTC لانگ از ۶۰ هزار':'e.g. BTC long from 60k','متن پوزیشن، دلیل ورود، حد ضرر، نکات…':'Position text, entry reason, stop loss, notes…','دستهبندی پوزیشنها':'Position categories','＋ پوزیشن جدید':'＋ New position','استراتژی':'Strategy','استراتژی جدید':'New strategy','ویرایش استراتژی':'Edit strategy','استراتژیای ثبت نشده.':'No strategies yet.','با دکمه ＋ بالای صفحه اولین استراتژی را بنویس.':'Use the + button at the top to write your first strategy.','مثلاً استراتژی شکست سقف':'e.g. Breakout strategy','شرایط ورود، خروج، مدیریت سرمایه، قوانین…':'Entry and exit rules, risk management…','دستهبندی استراتژی':'Strategy categories','＋ استراتژی جدید':'＋ New strategy','ترید تسک':'Trade tasks','تسک جدید':'New task','ویرایش تسک':'Edit task','تسکی ثبت نشده.':'No tasks yet.','با دکمه ＋ بالای صفحه اولین ترید تسک را بنویس.':'Use the + button at the top to write your first trade task.','مثلاً بررسی اخبار قبل از ورود':'e.g. Check the news before entering','کارهایی که قبل و بعد از ترید باید انجام بدی…':'Things to do before and after a trade…','دستهبندی ترید تسک':'Trade task categories','＋ تسک جدید':'＋ New task'});
 Object.assign(I18N,{'＋ نوت جدید':'＋ New note','▲ لانگ (خرید)':'▲ Long (buy)','ضرر اگر استاپ بخورد':'Loss if stopped out','سود اگر به هدف برسد':'Profit if target hit','قیمت لیکویید تقریبی:':'Approx. liquidation price:','نحوه‌ی محاسبه':'How it is calculated','مثلاً 1000':'e.g. 1000','اول قیمت ورود و حد ضرر را وارد کن.':'Enter entry and stop loss first.','حد سود به قیمت صفر یا منفی می‌رسد.':'Take profit would be zero or negative.','فاصله حد ضرر':'Stop distance','فاصله حد سود':'Target distance','قیمت لیکویید (تقریبی)':'Liquidation price (approx.)','▼ شورت (فروش)':'▼ Short (sell)','قیمت ورود و حد ضرر را وارد کن تا نمودار موقعیت نمایش داده شود.':'Enter entry and stop loss to see the position chart.','ریوارد (سود خالص)':'Reward (net profit)','حد ضرر':'Stop loss','حد سود':'Take profit','Target — (اختیاری)':'Target — (optional)','قیمت':'Price','مثلاً 1.5':'e.g. 1.5','مثلاً 4':'e.g. 4','مثلاً 2':'e.g. 2','مثلاً 1':'e.g. 1','مثلاً 50':'e.g. 50','مبلغ ریسک باید بزرگ‌تر از صفر باشد.':'Risk amount must be greater than zero.','فاصله حد ضرر باید بزرگ‌تر از صفر باشد.':'Stop distance must be greater than zero.','حد سود باید بزرگ‌تر از صفر باشد.':'Take profit must be greater than zero.','حد ضرر نمی‌تواند به قیمت صفر یا منفی برسد.':'Stop loss cannot reach zero or a negative price.','ویرایش نوت':'Edit note','نوت جدید':'New note','عنوان (اختیاری)':'Title (optional)','مثلاً چک لیست ورود':'e.g. Entry checklist','متن':'Text','نوتی ثبت نشده.':'No notes yet.','با دکمه ＋ بالای صفحه اولین نوت را بساز.':'Use the + button at the top to add your first note.','حذف این نوت':'Delete this note','این نوت حذف شود؟':'Delete this note?','حداکثر ۳۰ نوت در هر تب':'Up to 30 notes per tab','تب جدید':'New tab','ویرایش تب':'Edit tab','نام تب':'Tab name','آیکون':'Icon','ساختن تب':'Create tab','حذف این تب':'Delete this tab','مثلاً یادداشتها':'e.g. Notes','هر چیزی دوست داری اینجا بنویس…':'Write anything here…','در حال ذخیره…':'Saving…','ذخیره شد ✓':'Saved ✓','⚠️ ذخیره نشد':'⚠️ Not saved','افزودن تب':'Add tab','این تب و نوشتههایش برای همیشه حذف شود؟':'Delete this tab and its text permanently?','حداکثر ۱۰ تب دلخواه میشود ساخت':'You can create up to 10 custom tabs','انصراف':'Cancel','ذخیره':'Save','نام تب لازم است':'Tab name is required','در حال تازهسازی…':'Refreshing…','⚠️ تازهسازی انجام نشد':'⚠️ Refresh failed','🔔 اعلان‌ها':'🔔 Alerts','👤 حساب':'👤 Account','ایمیل حساب':'Account email','برای تغییر ایمیل یا رمز، اول رمز فعلی را وارد کن.':'To change your email or password, enter your current password first.','رمز عبور':'Password','✉️ ایمیل':'✉️ Email','📋 لاگ':'📋 Log','لاگ':'Log','تازهسازی':'Refresh'});
 Object.assign(I18N,{'مارجین لازم':'Margin needed','سرمایهای که باید وارد پوزیشن کنی':'Capital to put into the position','حجم پوزیشن':'Position size','تعداد':'Quantity','ریسک':'Risk','نسبت سود به ضرر':'Reward : risk','نسبت سود به ریسک (R/R)':'Reward / risk (R/R)','جهت:':'Direction:','فاصله حد ضرر:':'Stop distance:','فاصله حد سود:':'Take-profit distance:','قیمت لیکویید (تقریبی):':'Liquidation (approx.):','حساب':'Account','معامله':'Trade','کارمزد (اختیاری)':'Fees (optional)','حد سود ($) — اختیاری':'Take-profit ($) — optional','کارمزد ورود (%)':'Entry fee (%)','کارمزد خروج (%)':'Exit fee (%)','قیمت حد سود باید بزرگتر از صفر باشد.':'Take-profit price must be greater than zero.','حد سود باید در سمت سود باشد (بالاتر از ورود برای Long، پایینتر برای Short).':'Take-profit must be on the profit side (above entry for Long, below for Short).','حد ضرر بعد از قیمت لیکویید قرار دارد؛ لوریج را کم کن.':'The stop is beyond the liquidation price; lower the leverage.'});
+Object.assign(I18N,{"دامیننس بر حسب درصد است — مثلاً 60.5":"Dominance is in percent — e.g. 60.5","مقدار بر حسب میلیارد دلار است — مثلاً 3500 یعنی 3.5T":"Value is in billions of USD — e.g. 3500 means 3.5T","شاخصها هم ثبت میشوند: BTC.D ، ETH.D ، USDT.D ، TOTAL ، TOTAL2 ، TOTAL3":"Indices work too: BTC.D, ETH.D, USDT.D, TOTAL, TOTAL2, TOTAL3"});
 const nz=s=>s.replace(/\u200c/g,'').replace(/\s+/g,' ').trim();
 const PAT=[
  [/^سایز پوزیشن \((.+) \$\) بیشتر از سرمایه است\.$/,m=>'Position size ('+m[1]+' $) is larger than the account balance.'],
@@ -2138,6 +2212,9 @@ try{matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>{l
 let _tmT=0;function themeFx(){const h=document.documentElement;h.classList.add('theming');clearTimeout(_tmT);_tmT=setTimeout(()=>h.classList.remove('theming'),420)}
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=v=>v==null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?2:v>=1?4:6});
+const IDXU=${JSON.stringify(INDEX_UNITS)},IDXA=${JSON.stringify(INDEX_ALIASES)};
+function idxOf(v){v=String(v||'').toUpperCase().replace(/[\s\/_-]/g,'').replace(/^CRYPTOCAP:/,'');v=IDXA[v]||v;return Object.prototype.hasOwnProperty.call(IDXU,v)?v:''}
+const fmtc=(c,v)=>{if(v==null)return '—';const t=fmt(v),u=IDXU[c];return u==='%'?t+'%':u==='B'?'$'+t+'B':t};
 async function api(m,p,b){const r=await tgFetch(p,{method:m,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
  if(r.status===401&&p!=='/api/login'){try{localStorage.removeItem('acache')}catch(e){}showLogin();throw new Error('401 unauthorized')}
  if(!r.ok){let t='';try{t=(await r.json()).error||''}catch(e){}throw new Error(r.status+(t?' '+t:''))}return r.json()}
@@ -2202,10 +2279,10 @@ function card(a){
  let tk=a.targets.map(t=>'<i class="tk '+kind(a,t)+(hit(t)?' hit':'')+'" style="left:'+pos(t.price)+'%"></i>').join('');
  if(a.entry_price!=null)tk+='<i class="tk en" style="left:'+pos(a.entry_price)+'%"></i>';
  tk+='<b class="now" id="n'+a.id+'" style="'+(px!=null?'left:'+pos(px)+'%':'display:none')+'"></b>';
- const rows=a.targets.map(t=>{const k=kind(a,t);return '<div class="row '+k+(hit(t)?' hit':'')+'" data-a="'+a.id+'" data-t="'+t.id+'"><span class="tag">'+({tp:'TP',sl:'SL',en:'EN',n:'هدف'}[k])+'</span><span class="pr">'+fmt(t.price)+'</span><span class="nt">'+esc(fld(t.note,'توضیحات'))+'</span>'+(hit(t)?'<span class="ok">✓</span>':'')+'</div>'}).join('');
- return '<div class="card '+c+(a.targets.length===1&&hit(a.targets[0])?' done':'')+(sel.has(a.id)?' sel':'')+'" data-id="'+a.id+'"><div class="hd">'+(selOn?'<span class="sbox">✓</span>':'')+'<span class="dh">⠿</span><span class="av">'+esc(a.coin.slice(0,3))+'</span><div class="idn"><span class="coin">'+esc(a.coin)+'</span><span class="pill">'+(d==='long'?'LONG':d==='short'?'SHORT':'WATCH')+'</span>'+(cn?'<span class="catpill" style="color:'+cn.color+';border-color:'+cn.color+'66">'+esc(cn.name)+'</span>':'')+'</div><div class="pxw"><span class="px" id="x'+a.id+'">'+(px!=null?fmt(px):(a.entry_price!=null?'…':''))+'</span><span class="dist" id="d'+a.id+'">'+dist(a,px)+'</span></div><button class="x ed" data-id="'+a.id+'">✎</button><button class="x" data-id="'+a.id+'">🗑</button></div><div class="prog"><i style="width:'+(a.targets.filter(hit).length/a.targets.length*100)+'%"></i></div><div class="trk">'+tk+'</div><div class="why" id="w'+a.id+'"></div>'+rows+'</div>';
+ const rows=a.targets.map(t=>{const k=kind(a,t);return '<div class="row '+k+(hit(t)?' hit':'')+'" data-a="'+a.id+'" data-t="'+t.id+'"><span class="tag">'+({tp:'TP',sl:'SL',en:'EN',n:'هدف'}[k])+'</span><span class="pr">'+fmtc(a.coin,t.price)+'</span><span class="nt">'+esc(fld(t.note,'توضیحات'))+'</span>'+(hit(t)?'<span class="ok">✓</span>':'')+'</div>'}).join('');
+ return '<div class="card '+c+(a.targets.length===1&&hit(a.targets[0])?' done':'')+(sel.has(a.id)?' sel':'')+'" data-id="'+a.id+'"><div class="hd">'+(selOn?'<span class="sbox">✓</span>':'')+'<span class="dh">⠿</span><span class="av">'+esc(a.coin.slice(0,3))+'</span><div class="idn"><span class="coin">'+esc(a.coin)+'</span><span class="pill">'+(d==='long'?'LONG':d==='short'?'SHORT':'WATCH')+'</span>'+(cn?'<span class="catpill" style="color:'+cn.color+';border-color:'+cn.color+'66">'+esc(cn.name)+'</span>':'')+'</div><div class="pxw"><span class="px" id="x'+a.id+'">'+(px!=null?fmtc(a.coin,px):(a.entry_price!=null?'…':''))+'</span><span class="dist" id="d'+a.id+'">'+dist(a,px)+'</span></div><button class="x ed" data-id="'+a.id+'">✎</button><button class="x" data-id="'+a.id+'">🗑</button></div><div class="prog"><i style="width:'+(a.targets.filter(hit).length/a.targets.length*100)+'%"></i></div><div class="trk">'+tk+'</div><div class="why" id="w'+a.id+'"></div>'+rows+'</div>';
 }
-function mkt(){const cs=[...new Set(alerts.filter(a=>a.entry_price!=null).map(a=>a.coin))];$('#mk').innerHTML=cs.length?'<h3>بازار زنده</h3>'+cs.map(c=>'<div class="mr"><b>'+esc(c)+'</b><span>'+(prices[c]!=null?fmt(prices[c]):'—')+'</span></div>').join(''):''}
+function mkt(){const cs=[...new Set(alerts.filter(a=>a.entry_price!=null).map(a=>a.coin))];$('#mk').innerHTML=cs.length?'<h3>بازار زنده</h3>'+cs.map(c=>'<div class="mr"><b>'+esc(c)+'</b><span>'+fmtc(c,prices[c])+'</span></div>').join(''):''}
 function render(){try{mkt()}catch(e){}try{paintChips()}catch(e){}
  if(!alerts.length){$('#list').innerHTML='<div class="msg">هنوز آلارمی نداری.<br>با دکمه ＋ بالای صفحه اولین رو بساز.</div>';return}
  const vis=alerts.filter(matchF);visIds=vis.map(a=>a.id);
@@ -2221,7 +2298,7 @@ function localHit(){for(const a of alerts){if(doneA(a))continue;const px=prices[
   if(h){hitTried[key]=1;return true}}}return false}
 async function checkNow(){if(Date.now()-_chk<8000)return;_chk=Date.now();try{await api('POST','/api/check-now');await refresh()}catch(e){}}
 function liveTick(){const cs=[...new Set(alerts.filter(a=>!doneA(a)).map(a=>a.coin))];if(!cs.length)return Promise.resolve();return loadPrices(cs).then(()=>{if(localHit())checkNow();cs.forEach(c=>{if(prices[c]!=null)lastPx[c]=prices[c]})})}
-async function loadPrices(cs0){const cs=cs0||[...new Set(alerts.filter(a=>a.entry_price!=null).map(a=>a.coin))];if(!cs.length)return;try{prices=await api('GET','/api/prices?coins='+cs.join(','));const chg=[];alerts.forEach(a=>{const px=prices[a.coin],n=$('#n'+a.id),x=$('#x'+a.id);if(!n||!x||a.entry_price==null)return;const nv=px!=null?fmt(px):'—';if(x.textContent!==nv){x.textContent=nv;chg.push(x)}const dd=$('#d'+a.id);if(dd)dd.textContent=dist(a,px);const w=$('#w'+a.id);if(w)w.textContent=px==null?(prices['_why_'+a.coin]||''):'';if(px!=null){n.style.display='';n.style.left=at(a,px)+'%'}});if(chg.length){chg.forEach(x=>x.classList.remove('pchg'));void document.body.offsetWidth;chg.forEach(x=>x.classList.add('pchg'))}mkt()}catch(e){alerts.forEach(a=>{const x=$('#x'+a.id);if(x&&x.textContent==='…')x.textContent='—'})}}
+async function loadPrices(cs0){const cs=cs0||[...new Set(alerts.filter(a=>a.entry_price!=null).map(a=>a.coin))];if(!cs.length)return;try{prices=await api('GET','/api/prices?coins='+cs.join(','));const chg=[];alerts.forEach(a=>{const px=prices[a.coin],n=$('#n'+a.id),x=$('#x'+a.id);if(!n||!x||a.entry_price==null)return;const nv=px!=null?fmtc(a.coin,px):'—';if(x.textContent!==nv){x.textContent=nv;chg.push(x)}const dd=$('#d'+a.id);if(dd)dd.textContent=dist(a,px);const w=$('#w'+a.id);if(w)w.textContent=px==null?(prices['_why_'+a.coin]||''):'';if(px!=null){n.style.display='';n.style.left=at(a,px)+'%'}});if(chg.length){chg.forEach(x=>x.classList.remove('pchg'));void document.body.offsetWidth;chg.forEach(x=>x.classList.add('pchg'))}mkt()}catch(e){alerts.forEach(a=>{const x=$('#x'+a.id);if(x&&x.textContent==='…')x.textContent='—'})}}
 function cacheA(){try{localStorage.setItem('acache',JSON.stringify({alerts,cats}))}catch(e){}}
 async function load(){try{const d=await api('GET','/api/alerts?x=2');alerts=(d.alerts||[]).filter(a=>a&&Array.isArray(a.targets)&&a.targets.length);if(Array.isArray(d.cats))cats=d.cats;_aAt=Date.now();render();paintChips();cacheA();loadPrices();if(d.status)loadStatus(d.status);else loadStatus();if(d.settings)loadSettings(d.settings);else loadSettings()}catch(e){if(!String(e.message).startsWith('401')&&!alerts.length)$('#list').innerHTML='<div class="msg">خطا در دریافت اطلاعات ('+esc(e.message)+')</div>'}}
 let dir='',eid=null,tab='a';
@@ -2235,7 +2312,7 @@ document.addEventListener('input',e=>{if(e.target.classList.contains('tp'))grp(e
 
 const tr=(p,n)=>{const d=document.createElement('div');d.className='tr';d.innerHTML='<input class="tp" inputmode="decimal" placeholder="قیمت"><input class="tn" placeholder="توضیح (مثلاً TP1 / استاپ)">';if(p!=null)d.children[0].value=fmt(p);if(n)d.children[1].value=n;$('#trs').appendChild(d)};
 $('#list').onclick=e=>{if(selOn){const c=e.target.closest('.card');if(c&&c.dataset.id)togSel(+c.dataset.id);return}const r=e.target.closest('.row');if(r&&!e.target.closest('.x')){api('POST','/api/alerts/'+r.dataset.a+'/tick',{tid:+r.dataset.t}).then(load).catch(()=>say('انجام نشد'));return}const b=e.target.closest('.x');if(!b)return;const id=+b.dataset.id;
- if(b.classList.contains('ed')){const a=alerts.find(x=>x.id===id);if(!a)return;eid=id;$('#coin').value=a.coin;$('#entry').value=a.entry_price!=null?fmt(a.entry_price):'';$('#c-tg').checked=(a.ch||['tg']).includes('tg');$('#c-em').checked=!!st.verified&&(a.ch||[]).includes('email');$('#coin').disabled=true;const od=fld(a.targets[0].note,'جهت').toLowerCase();setDir(od==='short'?'short':od==='long'?'long':'');$('#trs').innerHTML='';a.targets.forEach(t=>tr(t.price,fld(t.note,'توضیحات')));newCat=a.cat||0;paintCatSel();$('#sh').classList.add('on');return}
+ if(b.classList.contains('ed')){const a=alerts.find(x=>x.id===id);if(!a)return;eid=id;$('#coin').value=a.coin;coinHint();$('#entry').value=a.entry_price!=null?fmt(a.entry_price):'';$('#c-tg').checked=(a.ch||['tg']).includes('tg');$('#c-em').checked=!!st.verified&&(a.ch||[]).includes('email');$('#coin').disabled=true;const od=fld(a.targets[0].note,'جهت').toLowerCase();setDir(od==='short'?'short':od==='long'?'long':'');$('#trs').innerHTML='';a.targets.forEach(t=>tr(t.price,fld(t.note,'توضیحات')));newCat=a.cat||0;paintCatSel();$('#sh').classList.add('on');return}
  ask('این آلارم حذف بشه؟',async()=>{await api('DELETE','/api/alerts/'+id);load()})};
 function togSel(id){if(sel.has(id))sel.delete(id);else sel.add(id);const c=document.querySelector('#list .card[data-id="'+id+'"]');if(c)c.classList.toggle('sel',sel.has(id));$('#seln').textContent=sel.size}
 function paintSelBar(){const bar=$('#selbar');if(!bar)return;bar.hidden=!selOn;$('#seln').textContent=sel.size;$('#selbtn').classList.toggle('on',selOn);if(selOn)$('#fab').style.display='none';else if(tab!=='c')$('#fab').style.display=''}
@@ -2255,7 +2332,7 @@ $('#fab').onclick=()=>{if(isU(tab)){if(uCur&&uCur.notes.length>=30){say('حدا�
  if(tab==='k'){kEid=null;$('#fkot').textContent='تسک جدید';$('#ktitle').value='';$('#ktext').value='';kNewCat=0;paintKCatSel();$('#fko').classList.add('on');return}
  if(tab==='s'){sEid=null;$('#fsct').textContent='سناریوی جدید';$('#stitle').value='';$('#stext').value='';sNewCat=0;paintSCatSel();$('#fsc').classList.add('on');return}
  if(tab==='w'){wEid=null;$('#fwlt').textContent='واچلیست جدید';$('#wcoin').value='';$('#wnote').value='';wNewCat=0;paintWCatSel();$('#fwl').classList.add('on');growW();return}
- eid=null;$('#coin').value='';$('#entry').value='';$('#c-tg').checked=true;$('#c-em').checked=!!st.verified;$('#coin').disabled=false;setDir('');$('#trs').innerHTML='';newCat=0;paintCatSel();tr();$('#sh').classList.add('on')};
+ eid=null;$('#coin').value='';coinHint();$('#entry').value='';$('#c-tg').checked=true;$('#c-em').checked=!!st.verified;$('#coin').disabled=false;setDir('');$('#trs').innerHTML='';newCat=0;paintCatSel();tr();$('#sh').classList.add('on')};
 $('#addT').onclick=()=>tr();$('#cancel').onclick=()=>closeSh('#sh');
 $('#fchips').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.classList.contains('mgrb')){openMgr('a');return}flt.cat=b.dataset.c===''?'':+b.dataset.c;saveFlt();paintChips();render()};
 $('#fst').onclick=e=>{const b=e.target.closest('button');if(!b)return;flt.st=b.dataset.s;saveFlt();markF();render()};
@@ -2339,8 +2416,9 @@ function show(t){tab=t;const sec=isU(t)?'u':t;['a','s','p','g','k','w','c','u'].
  if(t==='s'){if(Date.now()-_sAt>30000)loadS()}else if(t==='p'){if(Date.now()-_pAt>30000)loadP()}else if(t==='g'){if(Date.now()-_gAt>30000)loadG()}else if(t==='k'){if(Date.now()-_kAt>30000)loadK()}else  if(t==='w'){if(Date.now()-_wAt>30000)loadW()}else if(t==='a'&&Date.now()-_aAt>20000)refresh()}
 const TABS='aspgkwc';
 const STK=new Set(${JSON.stringify([...STOCK_TICKERS])});
-function fixCoin(){const i=$('#coin');let v=i.value.toUpperCase().replace(/[\s\/_-]/g,'');const m=/^([A-Z0-9]{1,12}?)(?:USDT)?(\.P)?$/.exec(v);if(m)v=m[1]+((m[2]||STK.has(m[1]))?'USDT.P':'');i.value=v}
-$('#coin').addEventListener('change',fixCoin);$('#coin').addEventListener('blur',fixCoin);
+function coinHint(){const h=$('#coinh');if(!h)return;const ix=idxOf($('#coin').value);h.textContent=ix?(IDXU[ix]==='%'?"دامیننس بر حسب درصد است — مثلاً 60.5":"مقدار بر حسب میلیارد دلار است — مثلاً 3500 یعنی 3.5T"):"شاخص‌ها هم ثبت می‌شوند: BTC.D ، ETH.D ، USDT.D ، TOTAL ، TOTAL2 ، TOTAL3"}
+function fixCoin(){const i=$('#coin'),ix=idxOf(i.value);if(ix){i.value=ix;coinHint();return}let v=i.value.toUpperCase().replace(/[\s\/_-]/g,'');const m=/^([A-Z0-9]{1,12}?)(?:USDT)?(\.P)?$/.exec(v);if(m)v=m[1]+((m[2]||STK.has(m[1]))?'USDT.P':'');i.value=v;coinHint()}
+$('#coin').addEventListener('change',fixCoin);$('#coin').addEventListener('blur',fixCoin);$('#coin').addEventListener('input',coinHint);coinHint();
 document.querySelectorAll('.tb button[data-t]').forEach(b=>b.onclick=()=>{show(b.dataset.t);try{history.pushState(null,'','#'+b.dataset.t)}catch(e){}try{localStorage.setItem('tab',b.dataset.t)}catch(e){}scrollTo(0,0)});
 addEventListener('popstate',()=>{const t=location.hash.slice(1);show((t.length===1&&TABS.includes(t))||(isU(t)&&uget(t))?t:'a')});
 if('serviceWorker' in navigator)addEventListener('load',()=>{try{navigator.serviceWorker.register('/sw.js').catch(()=>{})}catch(e){}});
