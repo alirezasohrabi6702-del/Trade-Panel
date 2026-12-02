@@ -5,8 +5,7 @@ import { userState } from '../schema.js';
 // Market indices (TradingView CRYPTOCAP style) usable like a coin in alerts:
 //   BTC.D, ETH.D, USDT.D, USDC.D, OTHERS.D  -> dominance in percent
 //   TOTAL, TOTAL2, TOTAL3                   -> market cap in billions of USD (3500 = 3.5T)
-// Same method as TradingView: the top-125 coins by market cap. Only this single source/basis is used — mixing sources
-// would make the values jump and fire false alerts. Mirrors worker.js (the Cloudflare version).
+// Same method as TradingView: the top-125 coins by market cap (CoinGecko; CoinLore as backup). Mirrors worker.js.
 export const INDEX_UNITS = { 'BTC.D': '%', 'ETH.D': '%', 'USDT.D': '%', 'USDC.D': '%', 'OTHERS.D': '%', TOTAL: 'B', TOTAL2: 'B', TOTAL3: 'B' };
 const INDEX_ALIASES = { BTCD: 'BTC.D', ETHD: 'ETH.D', USDTD: 'USDT.D', USDCD: 'USDC.D', OTHERSD: 'OTHERS.D' };
 
@@ -22,6 +21,17 @@ export function idxText(coin, text) {
 }
 
 const INDEX_URL = 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=125&page=1&sparkline=false';
+// Each source gives its own top-125 list; the snapshot is never mixed. The last working source is asked first; CoinLore is the backup.
+const SOURCES = [
+  { urls: [INDEX_URL], rows: (js) => js[0] },
+  {
+    urls: ['https://api.coinlore.net/api/tickers/?start=0&limit=100', 'https://api.coinlore.net/api/tickers/?start=100&limit=25'],
+    rows: (js) => js.flatMap((j) => (j && Array.isArray(j.data) ? j.data : [])).map((r) => ({ id: String((r && r.nameid) || ''), market_cap: Number(r && r.market_cap_usd) })),
+  },
+];
+async function getJSON(url) {
+  try { const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' } }); return r.ok ? await r.json() : null; } catch { return null; }
+}
 const TTL_MS = 45000, STALE_MS = 15 * 60000, RETRY_MS = 15000;
 
 export function computeIndexSnapshot(rows) {
@@ -61,15 +71,18 @@ async function loadSnapshot() {
   const now = Date.now();
   const cache = await readCache();
   if (cache && cache.v && now - cache.t < TTL_MS) return cache.v;
-  let snap = null;
+  let snap = null, used = cache && Number.isInteger(cache.s) ? cache.s : 0;
   if (!(cache && cache.f && now - cache.f < RETRY_MS)) {
-    try {
-      const res = await fetch(INDEX_URL, { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' } });
-      if (res.ok) snap = computeIndexSnapshot(await res.json());
-    } catch { snap = null; }
+    for (const i of [used, ...SOURCES.map((_, k) => k).filter((k) => k !== used)]) {
+      const src = SOURCES[i];
+      const js = await Promise.all(src.urls.map(getJSON));
+      if (js.some((x) => x == null)) continue;
+      snap = computeIndexSnapshot(src.rows(js));
+      if (snap) { used = i; break; }
+    }
   }
-  if (snap) { await writeCache({ t: now, v: snap }); return snap; }
-  await writeCache({ t: cache ? cache.t : 0, v: cache ? cache.v : null, f: now });
+  if (snap) { await writeCache({ t: now, v: snap, s: used }); return snap; }
+  await writeCache({ t: cache ? cache.t : 0, v: cache ? cache.v : null, f: now, s: used });
   return cache && cache.v && now - cache.t < STALE_MS ? cache.v : null;
 }
 

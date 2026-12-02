@@ -218,8 +218,7 @@ async function getSpot(c) {
   });
 }
 
-// ---- Market indices: ONE request (top-125 coins by market cap) feeds every index. Only this single basis is used: mixing sources
-// would make the values jump and fire false alerts. The edge caches the answer for 60 s (CoinGecko's free tier is rate-limited) and the
+// ---- Market indices: ONE top-125 list (by market cap) feeds every index; CoinLore is only a backup when CoinGecko fails. The edge caches the answer for 60 s (CoinGecko's free tier is rate-limited) and the
 // last good snapshot is reused for up to 15 min if the source is briefly unavailable.
 const INDEX_URL = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=125&page=1&sparkline=false";
 const INDEX_TTL_MS = 45000, INDEX_STALE_MS = 15 * 60000, INDEX_RETRY_MS = 15000;
@@ -237,21 +236,42 @@ function computeIndexSnapshot(rows) {
     TOTAL: r2(total / 1e9), TOTAL2: r2((total - btc) / 1e9), TOTAL3: r2((total - btc - eth) / 1e9),
   };
 }
-async function fetchIndexSnapshot() {
+// Sources, each giving its own top-125 list (the snapshot is always computed from ONE source, never a mix). The last source that
+// worked is asked first, so the values only change basis when a source actually fails (backup differs by a few tenths of a percent).
+const INDEX_SOURCES = [
+  { name: "coingecko", urls: [INDEX_URL], rows: (js) => js[0] },
+  {
+    name: "coinlore",
+    urls: ["https://api.coinlore.net/api/tickers/?start=0&limit=100", "https://api.coinlore.net/api/tickers/?start=100&limit=25"],
+    rows: (js) => js.flatMap((j) => (j && Array.isArray(j.data) ? j.data : [])).map((r) => ({ id: String((r && r.nameid) || ""), market_cap: Number(r && r.market_cap_usd) })),
+  },
+];
+let _ixSrc = 0;
+async function fetchIndexJSON(name, url) {
   try {
-    const res = await fetch(INDEX_URL, {
+    const res = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" },
       signal: AbortSignal.timeout(5000),
       cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 60, "300-599": 0 } },
     });
-    if (!res.ok) { console.log("[index] coingecko HTTP " + res.status); return null; }
-    const snap = computeIndexSnapshot(await res.json());
-    if (!snap) console.log("[index] coingecko payload not usable");
-    return snap;
+    if (!res.ok) { console.log("[index] " + name + " HTTP " + res.status); return null; }
+    return await res.json();
   } catch (e) {
-    console.log("[index] coingecko " + String((e && e.message) || e).slice(0, 100));
+    console.log("[index] " + name + " " + String((e && e.message) || e).slice(0, 100));
     return null;
   }
+}
+async function fetchIndexSnapshot() {
+  const order = [_ixSrc, ...INDEX_SOURCES.map((_, i) => i).filter((i) => i !== _ixSrc)];
+  for (const i of order) {
+    const src = INDEX_SOURCES[i];
+    const js = await Promise.all(src.urls.map((u) => fetchIndexJSON(src.name, u)));
+    if (js.some((x) => x == null)) continue;
+    const snap = computeIndexSnapshot(src.rows(js));
+    if (snap) { _ixSrc = i; return snap; }
+    console.log("[index] " + src.name + " payload not usable");
+  }
+  return null;
 }
 let _ix = { v: null, t: 0, f: 0, p: null };
 async function getIndexSnapshot() {
