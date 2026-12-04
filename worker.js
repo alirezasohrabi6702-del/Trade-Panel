@@ -1965,6 +1965,8 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 /* fix: opaque header + nav so content never ghosts through */
 .top{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:1px solid var(--line)}
 .tbw{background:color-mix(in srgb,var(--card) 96%,transparent)}
+.tzs{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px 16px;min-height:38px;padding:6px 10px;background:var(--card2);border-top:2px solid var(--tx2);border-bottom:2px solid var(--tx2);font:700 12px var(--mono);color:var(--tx);direction:ltr;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tzs b{color:var(--acc)}
 
 </style>
 <style>html.tg,html.tg body{min-height:100%;height:100%}html.tg body{min-height:100dvh}html.tg .top{padding-top:calc(10px + max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,0px))}@media(max-width:919px){html.tg .tbw{padding-bottom:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px))}}html.tg #out{display:none!important}</style>
@@ -2513,7 +2515,8 @@ function drawBox(o){const box=$('#c-box');if(!o){box.innerHTML='<div class="tve"
  const prof='<div class="tz p '+(L?'top':'bot')+(has?'':' ghost')+'" style="height:'+hP+'px"><div class="tzt">'+(has?'Target '+pf(o.tp)+' ('+cf(o.tpd,2)+'%)<small>'+(o.reward>=0?'+$':'−$')+cf(Math.abs(o.reward))+'</small>':'Target — (اختیاری)')+'</div></div>';
  const loss='<div class="tz l '+(L?'bot':'top')+'" style="height:'+hL+'px"><div class="tzt">Stop '+pf(o.sp)+' ('+cf(o.sl,2)+'%)<small>−$'+cf(o.risk)+'</small></div></div>';
  const ey=L?hP:hL;
- box.innerHTML=(L?prof+loss:loss+prof)+'<div class="tzm" style="top:'+ey+'px"><span>'+(L?'Long':'Short')+' · Entry '+pf(o.en)+(o.rr!=null?' · R/R <b>'+cf(o.rr,2)+'</b>':'')+'</span></div>'}
+ const strip='<div class="tzs"><span>'+(L?'Long':'Short')+' · Entry '+pf(o.en)+'</span>'+(o.rr!=null?'<span>R/R <b>'+cf(o.rr,2)+'</b></span>':'')+'</div>';
+ box.innerHTML=L?prof+strip+loss:loss+strip+prof}
 function calc(){
  const cap=cv('#c-cap'),rk=cv('#c-risk'),lv=cv('#c-lev'),en=cv('#c-en'),sp=cv('#c-st'),tp=cv('#c-tp'),fo=cv('#c-fo')||0,fc=cv('#c-fc')||0;let err='',sl=null,dir='';
  const set=(id,v)=>{$(id).textContent=v};
