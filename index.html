@@ -464,6 +464,10 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 .stats div:first-child b{color:var(--acc)}
 .stats small{font-size:11.5px;color:var(--mut)}
 
+/* fix: opaque header + nav so content never ghosts through */
+.top{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:1px solid var(--line)}
+.tbw{background:color-mix(in srgb,var(--card) 96%,transparent)}
+
 </style><script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>html,body{min-height:100%;height:100%;}body{min-height:100dvh}.top{padding-top:calc(10px + max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,0px))}@media(max-width:919px){.tbw{padding-bottom:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px))}}#lg{display:none!important}#ss .sg:has(#em),#ss .sg:has(#tgt),#ss .sp[data-p="a"] .sg:has(#ae),#ss .sp[data-p="a"] .sg:has(#ap){display:none!important}#ss .sp[data-p="a"] .sg:has(#acu) .st,#ac,#out{display:none!important}</style>
 </head><body>
@@ -546,12 +550,12 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 </section>
 <section id="p-c" hidden>
 <div class="fs fs1"><div class="cg">
-<div><label>سرمایه حساب (USD)</label><input class="tp" id="c-cap" inputmode="decimal" placeholder="مثلاً 1000"></div>
-<div><label>درصد ریسک (%)</label><input id="c-risk" inputmode="decimal" placeholder="مثلاً 1"></div>
-<div><label>لوریج (x)</label><input id="c-lev" inputmode="decimal" placeholder="مثلاً 10"></div>
-<div><label>قیمت ورود ($)</label><input class="tp" id="c-en" inputmode="decimal"></div>
-<div><label>قیمت حد ضرر ($)</label><input class="tp" id="c-st" inputmode="decimal"></div>
-<div><label>حد سود ($) — اختیاری</label><input class="tp" id="c-tp" inputmode="decimal"><div class="rch" id="c-rch"><button data-r="1">1R</button><button data-r="2">2R</button><button data-r="3">3R</button></div></div>
+<div><label>سرمایه حساب (USD)</label><input autocomplete="off" class="tp" id="c-cap" inputmode="decimal" placeholder="مثلاً 1000"></div>
+<div><label>درصد ریسک (%)</label><input autocomplete="off" id="c-risk" inputmode="decimal" placeholder="مثلاً 1"></div>
+<div><label>لوریج (x)</label><input autocomplete="off" id="c-lev" inputmode="decimal" placeholder="مثلاً 10"></div>
+<div><label>قیمت ورود ($)</label><input autocomplete="off" class="tp" id="c-en" inputmode="decimal"></div>
+<div><label>قیمت حد ضرر ($)</label><input autocomplete="off" class="tp" id="c-st" inputmode="decimal"></div>
+<div><label>حد سود ($) — اختیاری</label><input autocomplete="off" class="tp" id="c-tp" inputmode="decimal"><div class="rch" id="c-rch"><button data-r="1">1R</button><button data-r="2">2R</button><button data-r="3">3R</button></div></div>
 </div></div>
 <div class="cerr" id="c-msg"></div>
 <div class="tvb" id="c-box"><div class="tve">قیمت ورود و حد ضرر را وارد کن تا نمودار موقعیت نمایش داده شود.</div></div>
@@ -567,8 +571,8 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 <div class="ds"><span>قیمت لیکویید تقریبی: <b id="c-liq">—</b></span></div>
 </div>
 <details class="dt"><summary>کارمزد (اختیاری)</summary><div class="cg">
-<div><label>کارمزد ورود (%)</label><input id="c-fo" inputmode="decimal"></div>
-<div><label>کارمزد خروج (%)</label><input id="c-fc" inputmode="decimal"></div>
+<div><label>کارمزد ورود (%)</label><input autocomplete="off" id="c-fo" inputmode="decimal"></div>
+<div><label>کارمزد خروج (%)</label><input autocomplete="off" id="c-fc" inputmode="decimal"></div>
 </div></details>
 <details class="dt"><summary>نحوه‌ی محاسبه</summary><div class="bd" id="c-bd"></div></details>
 </section>
@@ -579,7 +583,7 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 <label style="margin-top:0">کوین</label><input id="coin" placeholder="BTC" autocapitalize="characters" autocomplete="off"><div class="st" id="coinh" style="margin:4px 0 0"></div>
 <label>جهت (اختیاری)</label><div class="seg" id="seg"><button data-d="" class="on">بدون جهت</button><button data-d="long">Long</button><button data-d="short">Short</button></div>
 <label>دسته‌بندی</label><div class="chipsel" id="catsel"></div>
-<label>قیمت ورود (اختیاری — خالی = نمایش داده نمی‌شود)</label><input class="tp" id="entry" inputmode="decimal" placeholder="مثلاً 0.2462">
+<label>قیمت ورود (اختیاری — خالی = نمایش داده نمی‌شود)</label><input autocomplete="off" class="tp" id="entry" inputmode="decimal" placeholder="مثلاً 0.2462">
 <label>اعلان از طریق</label>
 <div class="ckr"><label class="ck"><input type="checkbox" id="c-tg" checked> تلگرام</label><label class="ck"><input type="checkbox" id="c-em"> ایمیل</label></div><div class="st" id="c-emh" style="margin:4px 0 0"></div>
 <label>اهداف (TP / SL)</label><div id="trs"></div>
@@ -625,7 +629,7 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 <div class="sh" id="usheet" role="dialog" aria-modal="true"><div class="pn" style="max-width:420px">
 <div class="pnh" id="ush-t">تب جدید</div>
 <label for="u-name">نام تب</label>
-<input id="u-name" maxlength="24" placeholder="مثلاً یادداشت‌ها">
+<input autocomplete="off" id="u-name" maxlength="24" placeholder="مثلاً یادداشت‌ها">
 <label>آیکون</label>
 <div class="uem-row" id="u-ems"></div>
 <div class="row2" style="margin-top:12px"><button class="go" id="ush-ok">ساختن تب</button><button class="lk" id="ush-x">انصراف</button></div>
@@ -634,7 +638,7 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 <div class="sh" id="nsheet" role="dialog" aria-modal="true"><div class="pn">
 <div class="pnh" id="nsh-t">نوت جدید</div>
 <label for="n-ti">عنوان (اختیاری)</label>
-<input id="n-ti" maxlength="60" placeholder="مثلاً چک لیست ورود">
+<input autocomplete="off" id="n-ti" maxlength="60" placeholder="مثلاً چک لیست ورود">
 <label for="n-tx">متن</label>
 <textarea id="n-tx" class="uta" maxlength="20000" placeholder="هر چیزی دوست داری اینجا بنویس…"></textarea>
 <div class="row2" style="margin-top:12px"><button class="go" id="nsh-ok">ذخیره</button><button class="lk" id="nsh-x">انصراف</button></div>
@@ -652,7 +656,7 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 <div class="sgh"><b>✉️ ایمیل</b><span id="emst" class="st"></span></div>
 <input id="em" type="email" inputmode="email" dir="ltr" placeholder="you@example.com">
 <div class="row2"><button class="lk" id="emreq">ارسال کد تایید</button><button class="lk" id="emrm" hidden style="color:var(--mut)">حذف ایمیل</button></div>
-<div id="emcode" hidden><input id="emc" inputmode="numeric" maxlength="6" dir="ltr" placeholder="کد ۶ رقمی"><button class="lk" id="emver">تایید کد</button></div>
+<div id="emcode" hidden><input autocomplete="off" id="emc" inputmode="numeric" maxlength="6" dir="ltr" placeholder="کد ۶ رقمی"><button class="lk" id="emver">تایید کد</button></div>
 </div>
 <div class="sg">
 <div class="sgh"><b>📨 تلگرام</b><span id="tgst" class="st"></span></div>
@@ -680,7 +684,7 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 <div class="sgh"><b>ایمیل حساب</b></div>
 <input id="ae" type="email" dir="ltr" placeholder="ایمیل جدید" autocapitalize="none">
 <input id="akey" dir="ltr" placeholder="کلید API سرویس ایمیل (Resend)" autocomplete="off" hidden>
-<input id="acode" inputmode="numeric" maxlength="6" dir="ltr" placeholder="کد ارسال‌شده به ایمیل جدید" hidden>
+<input autocomplete="off" id="acode" inputmode="numeric" maxlength="6" dir="ltr" placeholder="کد ارسال‌شده به ایمیل جدید" hidden>
 <button class="lk" id="aes">ارسال کد به ایمیل جدید</button>
 </div>
 <div class="sg">
@@ -715,7 +719,7 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 <div class="pnh" id="sct">دسته‌بندی‌ها</div>
 <div class="st" style="margin:0 0 6px">با دسته‌ها هر بخش را گروه‌بندی کن؛ از نوار فیلتر بالای هر لیست، دسته‌ی موردنظر را انتخاب کن.</div>
 <div id="catlist"></div>
-<div class="mgradd"><input id="cnn" maxlength="40" placeholder="نام دسته جدید…"><button class="go" id="cadd">افزودن</button></div>
+<div class="mgradd"><input autocomplete="off" id="cnn" maxlength="40" placeholder="نام دسته جدید…"><button class="go" id="cadd">افزودن</button></div>
 <div class="sw" id="csw"></div>
 <button class="lk" id="scx" style="width:100%;color:var(--mut)">بستن</button>
 </div></div>
@@ -725,7 +729,7 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 <div id="f-p"><label id="lpl">رمز عبور</label><input id="pw" type="password" dir="ltr" autocomplete="current-password"></div>
 <div id="f-p2"><label>تکرار رمز</label><input id="pw2" type="password" dir="ltr" autocomplete="new-password"></div>
 <div id="f-k" hidden><label>کلید API سرویس ایمیل (Resend)</label><input id="lkey" dir="ltr" autocomplete="off" placeholder="re_..."><input id="lfrom" dir="ltr" autocomplete="off" placeholder="فرستنده (اختیاری) Alerts &lt;a@yourdomain.com&gt;" style="margin-top:6px"><div class="st" style="margin:4px 0 0">رایگان از resend.com بگیر. بدون دامنه‌ی تاییدشده، کد فقط به ایمیل خودِ حساب Resend فرستاده می‌شود.</div></div>
-<div id="f-c"><label>کد تایید (به ایمیلت فرستاده شد)</label><input id="lc" inputmode="numeric" maxlength="6" dir="ltr"></div>
+<div id="f-c"><label>کد تایید (به ایمیلت فرستاده شد)</label><input autocomplete="off" id="lc" inputmode="numeric" maxlength="6" dir="ltr"></div>
 <div class="cerr" id="lge" style="margin-top:8px"></div>
 <button class="go" id="lgo" style="margin-top:4px">ورود</button>
 <button class="lk" id="lsw" style="width:100%;color:var(--mut)"></button>
@@ -834,7 +838,7 @@ function paintSw(){const box=$('#csw');if(!box)return;box.innerHTML=PALETTE.map(
 const mgrCats=()=>mgrKind==='a'?cats:mgrKind==='w'?wcats:mgrKind==='p'?pcats:mgrKind==='g'?gcats:mgrKind==='k'?kcats:scats,mgrApi=()=>mgrKind==='a'?'/api/cats':mgrKind==='w'?'/api/wcats':mgrKind==='p'?'/api/pcats':mgrKind==='g'?'/api/gcats':mgrKind==='k'?'/api/kcats':'/api/scats';
 function paintMgr(){const box=$('#catlist');if(!box)return;const arr=mgrCats();
  $('#sct').textContent=mgrKind==='a'?'دسته‌بندی آلارم‌ها':mgrKind==='w'?'دسته‌بندی واچ‌لیست':mgrKind==='p'?'دسته‌بندی پوزیشن‌ها':mgrKind==='g'?'دسته‌بندی استراتژی':mgrKind==='k'?'دسته‌بندی ترید تسک':'دسته‌بندی سناریو';
- box.innerHTML=arr.length?arr.map(c=>'<div class="crow" data-id="'+c.id+'"><button class="cdot" title="تغییر رنگ" style="background:'+c.color+'"></button><input value="'+esc(c.name)+'" maxlength="40"><button class="cdel" title="حذف">🗑</button></div>').join(''):'<div class="st" style="margin:2px 0 4px">هنوز دسته‌ای نساختی.</div>'}
+ box.innerHTML=arr.length?arr.map(c=>'<div class="crow" data-id="'+c.id+'"><button class="cdot" title="تغییر رنگ" style="background:'+c.color+'"></button><input autocomplete="off" value="'+esc(c.name)+'" maxlength="40"><button class="cdel" title="حذف">🗑</button></div>').join(''):'<div class="st" style="margin:2px 0 4px">هنوز دسته‌ای نساختی.</div>'}
 function openMgr(k){if(k)mgrKind=k;paintMgr();paintSw();$('#sc').classList.add('on')}
 const sc=a=>{const v=a.targets.map(t=>t.price);if(a.entry_price!=null)v.push(a.entry_price);const lo=Math.min(...v),hi=Math.max(...v),p=((hi-lo)||hi*0.02||1)*0.15;return[lo-p,hi+p]};
 const at=(a,x)=>{const[L,R]=sc(a);return Math.max(0,Math.min(100,(x-L)/(R-L)*100)).toFixed(1)};
@@ -877,7 +881,7 @@ function grp(el){const c=el.selectionStart;let s=el.value.replace(/[۰-۹]/g,d=>
 const growW=()=>{const t=$('#wnote');if(!t)return;t.style.height='auto';t.style.height=Math.max(150,Math.min(t.scrollHeight,430))+'px'};
 document.addEventListener('input',e=>{if(e.target.classList.contains('tp'))grp(e.target);if(e.target.id==='wnote')growW()});
 
-const tr=(p,n)=>{const d=document.createElement('div');d.className='tr';d.innerHTML='<input class="tp" inputmode="decimal" placeholder="قیمت"><input class="tn" placeholder="توضیح (مثلاً TP1 / استاپ)">';if(p!=null)d.children[0].value=fmt(p);if(n)d.children[1].value=n;$('#trs').appendChild(d)};
+const tr=(p,n)=>{const d=document.createElement('div');d.className='tr';d.innerHTML='<input autocomplete="off" class="tp" inputmode="decimal" placeholder="قیمت"><input autocomplete="off" class="tn" placeholder="توضیح (مثلاً TP1 / استاپ)">';if(p!=null)d.children[0].value=fmt(p);if(n)d.children[1].value=n;$('#trs').appendChild(d)};
 $('#list').onclick=e=>{if(selOn){const c=e.target.closest('.card');if(c&&c.dataset.id)togSel(+c.dataset.id);return}const r=e.target.closest('.row');if(r&&!e.target.closest('.x')){api('POST','/api/alerts/'+r.dataset.a+'/tick',{tid:+r.dataset.t}).then(load).catch(()=>say('انجام نشد'));return}const b=e.target.closest('.x');if(!b)return;const id=+b.dataset.id;
  if(b.classList.contains('ed')){const a=alerts.find(x=>x.id===id);if(!a)return;eid=id;$('#coin').value=a.coin;coinHint();$('#entry').value=a.entry_price!=null?fmt(a.entry_price):'';$('#c-tg').checked=(a.ch||['tg']).includes('tg');$('#c-em').checked=!!st.verified&&(a.ch||[]).includes('email');$('#coin').disabled=true;const od=fld(a.targets[0].note,'جهت').toLowerCase();setDir(od==='short'?'short':od==='long'?'long':'');$('#trs').innerHTML='';a.targets.forEach(t=>tr(t.price,fld(t.note,'توضیحات')));newCat=a.cat||0;paintCatSel();$('#sh').classList.add('on');return}
  ask('این آلارم حذف بشه؟',async()=>{await api('DELETE','/api/alerts/'+id);load()})};
@@ -1284,4 +1288,5 @@ loadU();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tab==='a'&&Date.now()-_aAt>15000)refresh()});
 (()=>{let t=location.hash.slice(1);if(!(t.length===1&&TABS.includes(t))){try{t=localStorage.getItem('tab')||''}catch(e){t=''}}if(t.length===1&&TABS.includes(t)&&t!=='a')show(t)})();
 </script>
+<script>document.addEventListener('focusin',function(e){var t=e.target;if(t&&t.tagName==='INPUT'&&!t.hasAttribute('autocomplete')&&!/^(password|email|checkbox|radio|file)$/.test(t.type))t.setAttribute('autocomplete','off')},true);</script>
 <script>(function(){var l=document.getElementById('list');if(!l)return;var s=document.createElement('div');s.className='stats';s.id='stats';l.parentNode.insertBefore(s,l);var last='';function upd(){var d=l.querySelectorAll('.card.done').length,a=l.querySelectorAll('.card').length-d,en=document.documentElement.lang==='en';var h='<div><b>'+a+'</b><small>'+(en?'Active':'فعال')+'</small></div><div><b>'+d+'</b><small>'+(en?'Triggered':'زده شده')+'</small></div>';if(h!==last){last=h;s.innerHTML=h}}upd();new MutationObserver(upd).observe(l,{childList:true,subtree:true,attributes:true,attributeFilter:['class']})})();</script></body></html>
