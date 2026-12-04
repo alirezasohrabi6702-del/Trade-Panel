@@ -1967,6 +1967,7 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 .tbw{background:color-mix(in srgb,var(--card) 96%,transparent)}
 .tzs{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px 16px;min-height:38px;padding:6px 10px;background:var(--card2);border-top:2px solid var(--tx2);border-bottom:2px solid var(--tx2);font:700 12px var(--mono);color:var(--tx);direction:ltr;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tzs b{color:var(--acc)}
+.w{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
 
 </style>
 <style>html.tg,html.tg body{min-height:100%;height:100%}html.tg body{min-height:100dvh}html.tg .top{padding-top:calc(10px + max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,0px))}@media(max-width:919px){html.tg .tbw{padding-bottom:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px))}}html.tg #out{display:none!important}</style>
