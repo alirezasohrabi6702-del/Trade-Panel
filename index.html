@@ -428,6 +428,15 @@ html[data-theme=light] .ib{background:#fff;border-color:var(--line)}
 .card.long,.card.short,.card.neu{border-inline-start:1px solid var(--cardbd)}
 .hd{gap:12px}
 .av{width:44px;height:44px;border-radius:14px;font-size:11px}
+/* Keep the alert header readable on narrow screens */
+@media(max-width:520px){
+  .hd{flex-wrap:wrap;gap:8px;padding:10px 11px}
+  .idn{flex:1 1 110px;min-width:0;gap:5px}
+  .pxw{margin-inline-start:auto;max-width:100%;}
+  .pxw .px{font-size:14px}
+  .dist{font-size:9.5px;text-align:end}
+  .hd .x{width:30px;height:30px}
+}
 .card.long .av{background:color-mix(in srgb,var(--long) 14%,transparent)}
 .card.short .av{background:color-mix(in srgb,var(--short) 14%,transparent)}
 .coin{font-size:17px}
