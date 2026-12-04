@@ -1,6 +1,11 @@
 name: Deploy Trade Panel
 
 on:
+  push:
+    branches: [Main]
+    paths:
+      - 'index.html'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
     inputs:
       target:
