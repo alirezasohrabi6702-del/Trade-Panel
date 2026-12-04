@@ -2531,7 +2531,12 @@ function calc(){
  const risk$=cap*rk/100,entryFeeRate=fo/100,exitFeeRate=fc/100;
  const stopDistance=dir==='long'?en-sp:sp-en,targetDistance=tp!==null?(dir==='long'?tp-en:en-tp):null,riskPerUnit=stopDistance+en*entryFeeRate+sp*exitFeeRate;
  if(!Number.isFinite(riskPerUnit)||riskPerUnit<=0){clear('فاصله و کارمزدها برای محاسبه معتبر نیستند.');return}
- const qty=risk$/riskPerUnit,not=qty*en,margin=not/lv;
+ let qty=0;const qty0=risk$/stopDistance;
+ if(!Number.isFinite(qty0)||qty0<=0){clear('فاصله ی حد ضرر برای محاسبه معتبر نیست.');return}
+ const reward0=tp!==null?qty0*targetDistance:null;
+ qty=qty0;
+ if(tp!==null&&(fo>0||fc>0)){const netPerUnit=targetDistance-en*entryFeeRate-tp*exitFeeRate;if(!(netPerUnit>0)){clear('کارمزدها از سود هدف بیشتر است؛ حد سود را دورتر بگذار.');return}qty=reward0/netPerUnit}
+ const not=qty*en,margin=not/lv;
  const tpd=tp!==null?Math.abs(tp-en)/en*100:null;
  const actualRisk=qty*(stopDistance+en*entryFeeRate+sp*exitFeeRate);
  const targetGross=tp!==null?qty*targetDistance:null,targetFees=tp!==null?qty*(en*entryFeeRate+tp*exitFeeRate):null;
@@ -2544,7 +2549,7 @@ function calc(){
  let m=margin>cap?'مارجین لازم ('+cf(margin)+' $) بیشتر از سرمایه حساب است.':'';
  if(!m&&liq!==null&&((dir==='long'&&sp<=liq)||(dir==='short'&&sp>=liq)))m='حد ضرر بعد از قیمت لیکویید قرار دارد؛ لوریج را کم کن.';
  $('#c-msg').textContent=m;
- $('#c-bd').innerHTML='Risk budget = $'+cf(risk$)+'<br>Risk per unit = $'+cf(stopDistance,8)+' + entry fee $'+cf(en*entryFeeRate,8)+' + stop-exit fee $'+cf(sp*exitFeeRate,8)+'<br>Quantity = $'+cf(risk$)+' ÷ $'+cf(riskPerUnit,8)+' = '+pf(qty)+'<br>Notional = '+pf(qty)+' × $'+pf(en)+' = $'+cf(not)+'<br>Margin = $'+cf(not)+' ÷ '+lv+' = $'+cf(margin)+(reward!==null?'<br>Net reward = gross $'+cf(targetGross)+' − fees $'+cf(targetFees)+' = '+(reward>=0?'+$':'−$')+cf(Math.abs(reward))+'<br>R/R = '+cf(rr,2)+'R':'');
+ $('#c-bd').innerHTML='Risk budget = $'+cf(risk$)+'<br>Quantity (no fees) = $'+cf(risk$)+' ÷ $'+cf(stopDistance,8)+' = '+pf(qty0)+(reward0!==null&&(fo>0||fc>0)?'<br>Net-profit target = $'+cf(reward0)+' → quantity with fees on the full position = '+pf(qty):'')+'<br>Notional = '+pf(qty)+' × $'+pf(en)+' = $'+cf(not)+'<br>Margin = $'+cf(not)+' ÷ '+lv+' = $'+cf(margin)+'<br>Loss at stop (incl. fees $'+cf(qty*(en*entryFeeRate+sp*exitFeeRate))+') = -$'+cf(actualRisk)+(reward!==null?'<br>Net reward = gross $'+cf(targetGross)+' − fees $'+cf(targetFees)+' = '+(reward>=0?'+$':'−$')+cf(Math.abs(reward))+'<br>R/R = '+cf(rr,2)+'R':'');
 }
 // quick take-profit buttons: 1R / 2R / 3R = that many times the risk distance
 $('#c-rch').onclick=e=>{const b=e.target.closest('button');if(!b)return;const en=cv('#c-en'),sp=cv('#c-st');if(!en||sp===null||sp===en){$('#c-msg').textContent='اول قیمت ورود و حد ضرر را وارد کن.';return}
