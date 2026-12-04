@@ -1,6 +1,11 @@
 name: Deploy Trade Panel
 
 on:
+  push:
+    branches: [Main]
+    paths:
+      - 'index.html'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
     inputs:
       target:
@@ -75,7 +80,7 @@ jobs:
   deploy-telegram-mini-app:
     name: انتشار Telegram Mini App
     needs: validate
-    if: inputs.target == 'نسخه تلگرام — Telegram Mini App'
+    if: inputs.target == 'نسخه تلگرام — Telegram Mini App' || github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
