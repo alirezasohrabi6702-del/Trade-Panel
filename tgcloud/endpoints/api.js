@@ -26,23 +26,47 @@ function normalizeCoin(raw) {
   const stocks = new Set(['AAPL','TSLA','NVDA','GOOGL','GOOG','MSFT','AMZN','AMD','META','NFLX','SPX','SPXL','BRK','JPM','V','DIS','PYPL','COIN','SQ','PLTR','SOFI','NIO','XPEV','LI','MSTR','BABA','INTC','UBER','ORCL','CRM','ADBE','QCOM','AVGO','MU','TSM','ASML','BA','KO','PEP','WMT','NKE','MCD','XOM','CVX','PFE','JNJ','UNH','HOOD','RBLX','SHOP','SNAP','ABNB','MARA','RIOT','CRCL','GME','AMC','SPY','QQQ','IWM']);
   return m[1] + (m[2] || stocks.has(m[1]) ? 'USDT.P' : '');
 }
+async function pickPrice(url, pick) {
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(3500) });
+    if (!r.ok) return null;
+    const v = Number(pick(await r.json()));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  } catch { return null; }
+}
+// Same exchanges as the alert cron (Bitget has the biggest stock-perp list). The first three are asked together; the rest only if none answers.
+async function priceFromExchanges(c, perp) {
+  const sources = perp ? [
+    ['https://api.bybit.com/v5/market/tickers?category=linear&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
+    ['https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol='+c+'USDT',d=>d?.data?.[0]?.lastPr],
+    ['https://www.okx.com/api/v5/market/ticker?instId='+c+'-USDT-SWAP',d=>d?.data?.[0]?.last],
+    ['https://api.gateio.ws/api/v4/futures/usdt/tickers?contract='+c+'_USDT',d=>d?.[0]?.last],
+    ['https://contract.mexc.com/api/v1/contract/ticker?symbol='+c+'_USDT',d=>d?.data?.lastPrice],
+    ['https://fapi.binance.com/fapi/v1/ticker/price?symbol='+c+'USDT',d=>d?.price],
+    ['https://api-futures.kucoin.com/api/v1/ticker?symbol='+c+'USDTM',d=>d?.data?.price],
+  ] : [
+    ['https://www.okx.com/api/v5/market/ticker?instId='+c+'-USDT',d=>d?.data?.[0]?.last],
+    ['https://api.bybit.com/v5/market/tickers?category=spot&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
+    ['https://api.gateio.ws/api/v4/spot/tickers?currency_pair='+c+'_USDT',d=>d?.[0]?.last],
+    ['https://api.mexc.com/api/v3/ticker/price?symbol='+c+'USDT',d=>d?.price],
+    ['https://api.kucoin.com/api/v1/market/orderbook/level1?symbol='+c+'-USDT',d=>d?.data?.price],
+    ['https://api.bitget.com/api/v2/spot/market/tickers?symbol='+c+'USDT',d=>d?.data?.[0]?.lastPr],
+    ['https://api.binance.com/api/v3/ticker/price?symbol='+c+'USDT',d=>d?.price],
+  ];
+  for (const group of [sources.slice(0, 3), sources.slice(3)]) {
+    const values = await Promise.all(group.map(([u, p]) => pickPrice(u, p)));
+    const v = values.find(x => x !== null);
+    if (v !== undefined) return v;
+  }
+  return null;
+}
 async function priceFor(symbol) {
   const ix = idxName(symbol); if (ix) return getIndexValue(ix);
   const c = symbol.replace(/USDT\.P$|USDT$/,'');
   const perp = symbol.endsWith('.P');
-  const sources = perp ? [
-    ['https://api.bybit.com/v5/market/tickers?category=linear&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
-    ['https://www.okx.com/api/v5/market/ticker?instId='+c+'-USDT-SWAP',d=>d?.data?.[0]?.last],
-    ['https://fapi.binance.com/fapi/v1/ticker/price?symbol='+c+'USDT',d=>d?.price],
-  ] : [
-    ['https://www.okx.com/api/v5/market/ticker?instId='+c+'-USDT',d=>d?.data?.[0]?.last],
-    ['https://api.bybit.com/v5/market/tickers?category=spot&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
-    ['https://api.binance.com/api/v3/ticker/price?symbol='+c+'USDT',d=>d?.price],
-  ];
-  for (const [url,pick] of sources) {
-    try { const r=await fetch(url); if(!r.ok) continue; const v=Number(pick(await r.json())); if(Number.isFinite(v)&&v>0)return v; } catch {}
-  }
-  return null;
+  const v = await priceFromExchanges(c, perp);
+  // A ticker outside the stock list has no spot price: fall back to the perpetual (stock) markets.
+  return v === null && !perp ? priceFromExchanges(c, true) : v;
 }
 function targetsFrom(body) {
   const direction = ['long','short'].includes(body.direction) ? body.direction : '';

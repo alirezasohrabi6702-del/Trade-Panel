@@ -318,7 +318,8 @@ async function getPriceRaw(coin) {
     } catch (e) { /* ignore */ }
     return getSpot(c);
   }
-  return getSpot(c);
+  // A ticker that is not in the stock list (or any perp-only market) has no spot price: try the perpetual markets before giving up.
+  return (await getSpot(c)) ?? getPerp(c);
 }
 
 function parseNote(note) {

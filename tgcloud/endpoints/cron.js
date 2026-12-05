@@ -24,7 +24,7 @@ function splitCoin(raw) {
 }
 async function tryPrice(url,pick) {
   try {
-    const r=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0'}});
+    const r=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(3500)});
     if(!r.ok)return null;
     const v=Number(pick(await r.json()));
     return Number.isFinite(v)&&v>0?v:null;
@@ -33,7 +33,12 @@ async function tryPrice(url,pick) {
 async function priceFor(symbol) {
   const ix=idxName(symbol);if(ix)return getIndexValue(ix);
   const x=splitCoin(symbol)||{base:String(symbol||'').toUpperCase(),perp:false},c=x.base;
-  const sources=x.perp?[
+  const v=await priceFromExchanges(c,x.perp);
+  // A ticker outside the stock list has no spot price: fall back to the perpetual (stock) markets.
+  return v===null&&!x.perp?priceFromExchanges(c,true):v;
+}
+async function priceFromExchanges(c,perp) {
+  const sources=perp?[
     ['https://api.bybit.com/v5/market/tickers?category=linear&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
     ['https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol='+c+'USDT',d=>d?.data?.[0]?.lastPr],
     ['https://www.okx.com/api/v5/market/ticker?instId='+c+'-USDT-SWAP',d=>d?.data?.[0]?.last],
