@@ -34,16 +34,16 @@ async function pickPrice(url, pick) {
     return Number.isFinite(v) && v > 0 ? v : null;
   } catch { return null; }
 }
-// Same exchanges as the alert cron (Bitget has the biggest stock-perp list). The first three are asked together; the rest only if none answers.
+// Same exchanges and the same fixed liquidity order as the alert cron, so the panel and the alerts show the same price. Asked in groups of 2 / 2 / 3; the first group that answers wins, the highest-priority exchange inside it.
 async function priceFromExchanges(c, perp) {
   const sources = perp ? [
-    ['https://api.bybit.com/v5/market/tickers?category=linear&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
-    ['https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol='+c+'USDT',d=>d?.data?.[0]?.lastPr],
+    ['https://fapi.binance.com/fapi/v1/ticker/price?symbol='+c+'USDT',d=>d?.price],
     ['https://www.okx.com/api/v5/market/ticker?instId='+c+'-USDT-SWAP',d=>d?.data?.[0]?.last],
+    ['https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol='+c+'USDT',d=>d?.data?.[0]?.lastPr],
+    ['https://api.bybit.com/v5/market/tickers?category=linear&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
+    ['https://api-futures.kucoin.com/api/v1/ticker?symbol='+c+'USDTM',d=>d?.data?.price],
     ['https://api.gateio.ws/api/v4/futures/usdt/tickers?contract='+c+'_USDT',d=>d?.[0]?.last],
     ['https://contract.mexc.com/api/v1/contract/ticker?symbol='+c+'_USDT',d=>d?.data?.lastPrice],
-    ['https://fapi.binance.com/fapi/v1/ticker/price?symbol='+c+'USDT',d=>d?.price],
-    ['https://api-futures.kucoin.com/api/v1/ticker?symbol='+c+'USDTM',d=>d?.data?.price],
   ] : [
     ['https://www.okx.com/api/v5/market/ticker?instId='+c+'-USDT',d=>d?.data?.[0]?.last],
     ['https://api.bybit.com/v5/market/tickers?category=spot&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
@@ -53,7 +53,7 @@ async function priceFromExchanges(c, perp) {
     ['https://api.bitget.com/api/v2/spot/market/tickers?symbol='+c+'USDT',d=>d?.data?.[0]?.lastPr],
     ['https://api.binance.com/api/v3/ticker/price?symbol='+c+'USDT',d=>d?.price],
   ];
-  for (const group of [sources.slice(0, 3), sources.slice(3)]) {
+  for (const group of [sources.slice(0, 2), sources.slice(2, 4), sources.slice(4)]) {
     const values = await Promise.all(group.map(([u, p]) => pickPrice(u, p)));
     const v = values.find(x => x !== null);
     if (v !== undefined) return v;

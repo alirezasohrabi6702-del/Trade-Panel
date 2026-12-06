@@ -146,30 +146,24 @@ const PRICE_FETCH_TIMEOUT_MS = 3500;
 
 // Perpetual-futures price (stocks are listed there as e.g. AMZNUSDT / AMZN_USDT, shown as AMZNUSDT.P). Same strategy as spot: last working exchange first, then all others at once.
 const PERP_SOURCES = [
-  (b) => ["https://api.bybit.com/v5/market/tickers?category=linear&symbol=" + b + "USDT", (d) => d?.result?.list?.[0]?.lastPrice],
-  (b) => ["https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=" + b + "USDT", (d) => d?.data?.[0]?.lastPr],
+  // Fixed liquidity order (Binance and OKX hold most of the stock-perp volume). The same exchange keeps answering every tick,
+  // so the price does not jump between venues; the others are only asked when the higher ones fail.
+  (b) => ["https://fapi.binance.com/fapi/v1/ticker/price?symbol=" + b + "USDT", (d) => d?.price],
   (b) => ["https://www.okx.com/api/v5/market/ticker?instId=" + b + "-USDT-SWAP", (d) => d?.data?.[0]?.last],
+  (b) => ["https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=" + b + "USDT", (d) => d?.data?.[0]?.lastPr],
+  (b) => ["https://api.bybit.com/v5/market/tickers?category=linear&symbol=" + b + "USDT", (d) => d?.result?.list?.[0]?.lastPrice],
+  (b) => ["https://api-futures.kucoin.com/api/v1/ticker?symbol=" + b + "USDTM", (d) => d?.data?.price],
   (b) => ["https://api.gateio.ws/api/v4/futures/usdt/tickers?contract=" + b + "_USDT", (d) => d?.[0]?.last],
   (b) => ["https://contract.mexc.com/api/v1/contract/ticker?symbol=" + b + "_USDT", (d) => d?.data?.lastPrice],
-  (b) => ["https://fapi.binance.com/fapi/v1/ticker/price?symbol=" + b + "USDT", (d) => d?.price],
-  (b) => ["https://api-futures.kucoin.com/api/v1/ticker?symbol=" + b + "USDTM", (d) => d?.data?.price],
 ];
-let _perpStart = 0;
+const PERP_GROUPS = [[0, 1], [2, 3], [4, 5, 6]];
 async function getPerp(b) {
-  const [u0, p0] = PERP_SOURCES[_perpStart](b);
-  const v0 = await tryPrice(u0, p0, 2500);
-  if (v0 !== null) return v0;
-  return new Promise((resolve) => {
-    let left = PERP_SOURCES.length - 1;
-    PERP_SOURCES.forEach((src, i) => {
-      if (i === _perpStart) return;
-      const [url, pick] = src(b);
-      tryPrice(url, pick).then((v) => {
-        if (v !== null) { _perpStart = i; resolve(v); }
-        else if (--left === 0) resolve(null);
-      });
-    });
-  });
+  for (const g of PERP_GROUPS) {
+    const vals = await Promise.all(g.map((i) => { const [u, p] = PERP_SOURCES[i](b); return tryPrice(u, p, 2500); }));
+    const v = vals.find((x) => x !== null);
+    if (v !== undefined) return v;
+  }
+  return null;
 }
 
 // Spot prices fall through a list of exchanges (some block Workers IPs). The last working one is tried first.
@@ -335,8 +329,12 @@ function parseNote(note) {
 // High/low of the last few 1-minute candles: a wick that touched a target between two cron ticks still fires the alert.
 async function getCandles(coin) {
   if (idxName(coin)) return null;
-  const c = (splitCoin(coin) || { base: coin.toUpperCase() }).base;
-  const srcs = [
+  const x = splitCoin(coin) || { base: coin.toUpperCase(), perp: false }, c = x.base;
+  const srcs = x.perp ? [
+    [`https://fapi.binance.com/fapi/v1/klines?symbol=${c}USDT&interval=1m&limit=3`, (d) => d],
+    [`https://www.okx.com/api/v5/market/candles?instId=${c}-USDT-SWAP&bar=1m&limit=3`, (d) => d?.data],
+    [`https://api.bybit.com/v5/market/kline?category=linear&symbol=${c}USDT&interval=1&limit=3`, (d) => d?.result?.list],
+  ] : [
     [`https://api.bybit.com/v5/market/kline?category=linear&symbol=${c}USDT&interval=1&limit=3`, (d) => d?.result?.list],
     [`https://api.bybit.com/v5/market/kline?category=spot&symbol=${c}USDT&interval=1&limit=3`, (d) => d?.result?.list],
     [`https://www.okx.com/api/v5/market/candles?instId=${c}-USDT&bar=1m&limit=3`, (d) => d?.data],
@@ -1265,7 +1263,15 @@ async function handleApi(request, env, url) {
     const out = {};
     await Promise.all(coins.map(async (c) => {
       out[c] = await getPrice(c);
-      if (out[c] == null && !idxName(c)) {
+      if (out[c] == null && !idxName(c) && (splitCoin(c) || {}).perp) {
+        const base = splitCoin(c).base;
+        const rows = await Promise.all(PERP_SOURCES.map(async (src) => {
+          const [url] = src(base); const host = new URL(url).hostname.replace(/^(api|www|fapi|contract|api-futures)\./, "");
+          try { const r = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(2500) }); return host + " " + r.status + " " + (await r.text()).slice(0, 40).replace(/\s+/g, " "); }
+          catch (e) { return host + " " + (e && e.name === "TimeoutError" ? "timeout" : "error"); }
+        }));
+        out["_why_" + c] = rows.join(" | ");
+      } else if (out[c] == null && !idxName(c)) {
         try {
           const r = await fetch("https://www.okx.com/api/v5/market/ticker?instId=" + c + "-USDT", { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(2500) });
           out["_why_" + c] = "okx " + r.status + " " + (await r.text()).slice(0, 70);
@@ -1969,6 +1975,44 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
 .tzs{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px 16px;min-height:38px;padding:6px 10px;background:var(--card2);border-top:2px solid var(--tx2);border-bottom:2px solid var(--tx2);font:700 12px var(--mono);color:var(--tx);direction:ltr;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tzs b{color:var(--acc)}
 .w{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
+
+/* ===== mobile layout (<=600px): thumb-reach add button, collapsible filters, compact cards, all-sections sheet ===== */
+#tall,#ftog{display:none}
+.tgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tgb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:84px;padding:12px 6px;border-radius:18px;border:1px solid var(--cardbd);background:var(--cardbg);color:var(--tx2);font:600 12px/1.4 var(--sans);cursor:pointer;text-align:center}
+.tgb svg{width:23px;height:23px;flex:none}.tgb .em{font-size:23px;line-height:1}
+.tgb.on{background:var(--acc2);color:#fff;border-color:transparent}
+.tgt{font:700 15px var(--sans);margin:0 2px 14px}
+@media(max-width:600px){
+  .w{padding-left:12px;padding-right:12px}
+  .top{gap:8px;padding-left:12px;padding-right:12px}
+  .lg{gap:9px}.lg>i{width:34px;height:34px;border-radius:12px}
+  .top .st{-webkit-line-clamp:1}
+  .ib{width:38px;height:38px;border-radius:12px}
+  #tall{display:grid}
+  #fab{position:fixed;z-index:34;inset-inline-end:16px;bottom:calc(96px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:20px;box-shadow:0 16px 30px -10px #6a4cff}
+  #fab:before{font-size:28px}
+  .fbar{padding:8px;gap:8px;border-radius:18px;margin-bottom:10px}
+  .fcl{min-width:42px;min-height:42px}
+  #ftog{display:flex;align-items:center;justify-content:center;padding:0 14px;font:600 12.5px var(--sans)}
+  #ftog.on{color:var(--acc);border-color:var(--acc);background:var(--accS)}
+  #p-a .fsegs{display:none}
+  #p-a .fbar.open .fsegs{display:grid;grid-template-columns:1fr}
+  .fchips{flex-wrap:nowrap;scrollbar-width:none}.fchips::-webkit-scrollbar{display:none}
+  .stats{gap:8px;margin-bottom:10px}
+  .stats div{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;border-radius:14px}
+  .stats b{font-size:17px}
+  .card{border-radius:20px;margin-bottom:10px}
+  .hd{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;padding:10px 8px 10px 10px}
+  .hd .av{display:none}
+  .hd .dh{flex:none;width:16px;text-align:center;opacity:.55}
+  .idn{flex:1 1 0;min-width:0;gap:5px}
+  .pxw{flex:none;margin-inline-start:auto}
+  .pxw .px{font-size:16px}
+  .hd .x{width:36px;height:36px;border-radius:12px}
+  .row{padding:11px 14px;min-height:44px}
+  .trk{margin:4px 14px 6px}
+}
 
 </style>
 <style>html.tg,html.tg body{min-height:100%;height:100%}html.tg body{min-height:100dvh}html.tg .top{padding-top:calc(10px + max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,0px))}@media(max-width:919px){html.tg .tbw{padding-bottom:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px))}}html.tg #out{display:none!important}</style>
@@ -2806,6 +2850,20 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tab==='a'
 (()=>{let t=location.hash.slice(1);if(!(t.length===1&&TABS.includes(t))){try{t=localStorage.getItem('tab')||''}catch(e){t=''}}if(t.length===1&&TABS.includes(t)&&t!=='a')show(t)})();
 </script>
 <script>document.addEventListener('focusin',function(e){var t=e.target;if(t&&t.tagName==='INPUT'&&!t.hasAttribute('autocomplete')&&!/^(password|email|checkbox|radio|file)$/.test(t.type))t.setAttribute('autocomplete','off')},true);</script>
+<script>(function(){var en=document.documentElement.lang==='en';
+var fb=document.querySelector('#p-a .fbar'),row=fb&&fb.querySelector('.frow');
+if(fb&&row){var b=document.createElement('button');b.className='fcl';b.id='ftog';b.type='button';b.textContent=en?'Filter':'فیلتر';row.insertBefore(b,row.querySelector('#selbtn'));
+function chk(){var s=document.querySelector('#fst .on'),d=document.querySelector('#fdr .on');b.classList.toggle('on',fb.classList.contains('open')||!!(s&&s.dataset.s!=='all')||!!(d&&d.dataset.d!=='all'))}
+b.onclick=function(){fb.classList.toggle('open');chk()};fb.addEventListener('click',function(){setTimeout(chk,0)});}
+var hdr=document.querySelector('.top'),gear=document.getElementById('gear');
+if(hdr&&gear){var t=document.createElement('button');t.className='ib';t.id='tall';t.type='button';t.setAttribute('aria-label',en?'All sections':'همه بخش‌ها');
+t.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+hdr.insertBefore(t,document.getElementById('tbtn')||gear);
+var sh=document.createElement('div');sh.className='sh';sh.id='tsheet';sh.innerHTML='<div class="pn"><div class="tgt"></div><div class="tgrid"></div></div>';document.body.appendChild(sh);
+sh.addEventListener('click',function(e){if(e.target===sh)closeSh('#tsheet')});
+t.onclick=function(){var g=sh.querySelector('.tgrid');sh.querySelector('.tgt').textContent=en?'Sections':'بخش‌ها';g.innerHTML='';
+document.querySelectorAll('.tb button').forEach(function(o){var x=document.createElement('button');x.type='button';x.className='tgb'+(o.classList.contains('on')?' on':'');x.innerHTML=o.innerHTML;x.onclick=function(){closeSh('#tsheet');o.click()};g.appendChild(x)});sh.classList.add('on')}}
+})();</script>
 <script>(function(){var l=document.getElementById('list');if(!l)return;var s=document.createElement('div');s.className='stats';s.id='stats';l.parentNode.insertBefore(s,l);var last='';function upd(){var d=l.querySelectorAll('.card.done').length,a=l.querySelectorAll('.card').length-d,en=document.documentElement.lang==='en';var h='<div><b>'+a+'</b><small>'+(en?'Active':'فعال')+'</small></div><div><b>'+d+'</b><small>'+(en?'Triggered':'زده شده')+'</small></div>';if(h!==last){last=h;s.innerHTML=h}}upd();new MutationObserver(upd).observe(l,{childList:true,subtree:true,attributes:true,attributeFilter:['class']})})();</script></body></html>`;
 
 

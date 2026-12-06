@@ -39,13 +39,13 @@ async function priceFor(symbol) {
 }
 async function priceFromExchanges(c,perp) {
   const sources=perp?[
-    ['https://api.bybit.com/v5/market/tickers?category=linear&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
-    ['https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol='+c+'USDT',d=>d?.data?.[0]?.lastPr],
+    ['https://fapi.binance.com/fapi/v1/ticker/price?symbol='+c+'USDT',d=>d?.price],
     ['https://www.okx.com/api/v5/market/ticker?instId='+c+'-USDT-SWAP',d=>d?.data?.[0]?.last],
+    ['https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol='+c+'USDT',d=>d?.data?.[0]?.lastPr],
+    ['https://api.bybit.com/v5/market/tickers?category=linear&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
+    ['https://api-futures.kucoin.com/api/v1/ticker?symbol='+c+'USDTM',d=>d?.data?.price],
     ['https://api.gateio.ws/api/v4/futures/usdt/tickers?contract='+c+'_USDT',d=>d?.[0]?.last],
     ['https://contract.mexc.com/api/v1/contract/ticker?symbol='+c+'_USDT',d=>d?.data?.lastPrice],
-    ['https://fapi.binance.com/fapi/v1/ticker/price?symbol='+c+'USDT',d=>d?.price],
-    ['https://api-futures.kucoin.com/api/v1/ticker?symbol='+c+'USDTM',d=>d?.data?.price],
   ]:[
     ['https://www.okx.com/api/v5/market/ticker?instId='+c+'-USDT',d=>d?.data?.[0]?.last],
     ['https://api.bybit.com/v5/market/tickers?category=spot&symbol='+c+'USDT',d=>d?.result?.list?.[0]?.lastPrice],
@@ -60,13 +60,17 @@ async function priceFromExchanges(c,perp) {
 }
 async function getCandles(coin) {
   if(idxName(coin))return null;
-  const c=(splitCoin(coin)||{base:String(coin||'').toUpperCase()}).base;
-  const sources=[
+  const x=splitCoin(coin)||{base:String(coin||'').toUpperCase(),perp:false},c=x.base;
+  const sources=x.perp?[
+    ['https://fapi.binance.com/fapi/v1/klines?symbol='+c+'USDT&interval=1m&limit=3',d=>d],
+    ['https://www.okx.com/api/v5/market/candles?instId='+c+'-USDT-SWAP&bar=1m&limit=3',d=>d?.data],
+    ['https://api.bybit.com/v5/market/kline?category=linear&symbol='+c+'USDT&interval=1&limit=3',d=>d?.result?.list],
+  ]:[
     ['https://api.bybit.com/v5/market/kline?category=linear&symbol='+c+'USDT&interval=1&limit=3',d=>d?.result?.list],
     ['https://api.bybit.com/v5/market/kline?category=spot&symbol='+c+'USDT&interval=1&limit=3',d=>d?.result?.list],
     ['https://www.okx.com/api/v5/market/candles?instId='+c+'-USDT&bar=1m&limit=3',d=>d?.data],
   ];
-  for(const [url,pick] of sources){try{const r=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0'}});if(!r.ok)continue;const rows=pick(await r.json());if(Array.isArray(rows)&&rows.length)return rows;}catch{}}
+  for(const [url,pick] of sources){try{const r=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(2500)});if(!r.ok)continue;const rows=pick(await r.json());if(Array.isArray(rows)&&rows.length)return rows;}catch{}}
   return null;
 }
 function candleRange(rows,createdAt) {
@@ -85,6 +89,20 @@ function numberText(value) {
   return Number(value).toLocaleString('en-US',{maximumFractionDigits:value>=1000?2:value>=1?4:6});
 }
 
+const CRON_FIELDS=['prev_price','last_price','last_checked','triggered','last_triggered','ref_price'];
+function mergeCronResult(alerts,orig,fresh) {
+  const list=Array.isArray(fresh.alerts)?fresh.alerts:(fresh.alerts=[]);
+  const byId=new Map(list.map(a=>[a.id,a]));
+  for(const a of alerts){
+    const before=orig.get(a.id);
+    if(before===undefined||JSON.stringify(a)===before)continue;
+    const f=byId.get(a.id);if(!f)continue;
+    const o=JSON.parse(before);
+    if(JSON.stringify(f.targets)!==JSON.stringify(o.targets))continue;
+    for(const k of CRON_FIELDS)if(JSON.stringify(a[k])!==JSON.stringify(o[k])){if(a[k]===undefined)delete f[k];else f[k]=a[k];}
+  }
+  return fresh;
+}
 export default async function (_input,ctx) {
   if(ctx.initData?.start_param!=='worker-cron'||Number(ctx.initData?.user?.id)!==1)reject('Forbidden');
   const allUsers=await db.select().from(miniUsers).all();
@@ -94,6 +112,7 @@ export default async function (_input,ctx) {
   for(const user of users){
     const data=await read(user.userId,'alerts',{alerts:[],last_id:0});
     const alerts=Array.isArray(data.alerts)?data.alerts:[];
+    const orig=new Map(alerts.map(a=>[a.id,JSON.stringify(a)]));
     const pending=alerts.filter(a=>(a.triggered||[]).length<(a.targets||[]).length);
     if(!pending.length){await write(user.userId,'last_cron',{t:Date.now(),p:0,m:'',e:'',n:null});continue;}
     const age=coin=>Math.min(...pending.filter(a=>a.coin===coin).map(a=>{const t=Date.parse(a.last_checked||'');return Number.isFinite(t)?t:0;}));
@@ -151,7 +170,12 @@ export default async function (_input,ctx) {
       if(entryHealed&&alert.entry_price==null&&alert.ref_price==null)alert.ref_price=entry;
       changed=true;
     }
-    if(changed)await write(user.userId,'alerts',data);
+    if(changed){
+      // The tick can take several seconds. Re-read the freshest alerts and merge only what the cron changed, so an alert the user created/edited/deleted meanwhile is never overwritten.
+      const fresh=await read(user.userId,'alerts',{alerts:[],last_id:0});
+      mergeCronResult(alerts,orig,fresh);
+      await write(user.userId,'alerts',fresh);
+    }
     await write(user.userId,'last_cron',{t:Date.now(),p:pending.length,m:missing.join(','),e:failed?'Telegram notification errors':'',n:null});
   }
   return {ok:true,users:users.length,checked,triggered,failed};
