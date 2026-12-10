@@ -2014,6 +2014,14 @@ html .tb button.on,html[dir=ltr] .tb button.on{background:var(--acc2);color:#fff
   .trk{margin:4px 14px 6px}
 }
 
+/* long target notes: the note field grows with its text and card rows wrap instead of cutting the text */
+.tr{align-items:flex-start}
+.tr textarea.tn{flex:1;min-width:0;min-height:42px;height:42px;max-height:140px;resize:none;overflow-y:auto;padding:9px 12px;font:500 14px/1.7 var(--sans);field-sizing:content}
+.row{align-items:flex-start}
+.row .tag,.row .pr{margin-top:1px}
+@media(max-width:600px){.tr{flex-wrap:wrap}.tr input:first-child{flex:1 1 100%}.tr textarea.tn{flex:1 1 100%}}
+.nt{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.7;font-size:12.5px}
+
 </style>
 <style>html.tg,html.tg body{min-height:100%;height:100%}html.tg body{min-height:100dvh}html.tg .top{padding-top:calc(10px + max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,0px))}@media(max-width:919px){html.tg .tbw{padding-bottom:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px))}}html.tg #out{display:none!important}</style>
 <script>
@@ -2435,7 +2443,7 @@ function grp(el){const c=el.selectionStart;let s=el.value.replace(/[۰-۹]/g,d=>
 const growW=()=>{const t=$('#wnote');if(!t)return;t.style.height='auto';t.style.height=Math.max(150,Math.min(t.scrollHeight,430))+'px'};
 document.addEventListener('input',e=>{if(e.target.classList.contains('tp'))grp(e.target);if(e.target.id==='wnote')growW()});
 
-const tr=(p,n)=>{const d=document.createElement('div');d.className='tr';d.innerHTML='<input autocomplete="off" class="tp" inputmode="decimal" placeholder="قیمت"><input autocomplete="off" class="tn" placeholder="توضیح (مثلاً TP1 / استاپ)">';if(p!=null)d.children[0].value=fmt(p);if(n)d.children[1].value=n;$('#trs').appendChild(d)};
+const tr=(p,n)=>{const d=document.createElement('div');d.className='tr';d.innerHTML='<input autocomplete="off" class="tp" inputmode="decimal" placeholder="قیمت"><textarea rows="1" autocomplete="off" class="tn" placeholder="توضیح (مثلاً TP1 / استاپ)"></textarea>';if(p!=null)d.children[0].value=fmt(p);if(n)d.children[1].value=n;$('#trs').appendChild(d)};
 $('#list').onclick=e=>{if(selOn){const c=e.target.closest('.card');if(c&&c.dataset.id)togSel(+c.dataset.id);return}const r=e.target.closest('.row');if(r&&!e.target.closest('.x')){api('POST','/api/alerts/'+r.dataset.a+'/tick',{tid:+r.dataset.t}).then(load).catch(()=>say('انجام نشد'));return}const b=e.target.closest('.x');if(!b)return;const id=+b.dataset.id;
  if(b.classList.contains('ed')){const a=alerts.find(x=>x.id===id);if(!a)return;eid=id;$('#coin').value=a.coin;coinHint();$('#entry').value=a.entry_price!=null?fmt(a.entry_price):'';$('#c-tg').checked=(a.ch||['tg']).includes('tg');$('#c-em').checked=!!st.verified&&(a.ch||[]).includes('email');$('#coin').disabled=true;const od=fld(a.targets[0].note,'جهت').toLowerCase();setDir(od==='short'?'short':od==='long'?'long':'');$('#trs').innerHTML='';a.targets.forEach(t=>tr(t.price,fld(t.note,'توضیحات')));newCat=a.cat||0;paintCatSel();$('#sh').classList.add('on');return}
  ask('این آلارم حذف بشه؟',async()=>{await api('DELETE','/api/alerts/'+id);load()})};
@@ -2850,6 +2858,12 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tab==='a'
 (()=>{let t=location.hash.slice(1);if(!(t.length===1&&TABS.includes(t))){try{t=localStorage.getItem('tab')||''}catch(e){t=''}}if(t.length===1&&TABS.includes(t)&&t!=='a')show(t)})();
 </script>
 <script>document.addEventListener('focusin',function(e){var t=e.target;if(t&&t.tagName==='INPUT'&&!t.hasAttribute('autocomplete')&&!/^(password|email|checkbox|radio|file)$/.test(t.type))t.setAttribute('autocomplete','off')},true);</script>
+<script>(function(){function grow(t){t.style.height='auto';t.style.height=Math.min(t.scrollHeight+2,140)+'px'}
+document.addEventListener('input',function(e){var t=e.target;if(t&&t.tagName==='TEXTAREA'&&t.classList.contains('tn')){if(/[\r\n]/.test(t.value))t.value=t.value.replace(/[\r\n]+/g,' ');grow(t)}});
+document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target&&e.target.classList&&e.target.classList.contains('tn'))e.preventDefault()});
+document.addEventListener('focusin',function(e){var t=e.target;if(t&&t.classList&&t.classList.contains('tn'))grow(t)});
+var trs=document.getElementById('trs');if(trs)new MutationObserver(function(){trs.querySelectorAll('textarea.tn').forEach(function(t){setTimeout(function(){grow(t)},60)})}).observe(trs,{childList:true});
+})();</script>
 <script>(function(){var en=document.documentElement.lang==='en';
 var fb=document.querySelector('#p-a .fbar'),row=fb&&fb.querySelector('.frow');
 if(fb&&row){var b=document.createElement('button');b.className='fcl';b.id='ftog';b.type='button';b.textContent=en?'Filter':'فیلتر';row.insertBefore(b,row.querySelector('#selbtn'));
