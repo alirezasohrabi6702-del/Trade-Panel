@@ -1,4 +1,5 @@
 name = "telegram-mini-alerts"
+account_id = "83ec70429fd0c4b88157c95299723c16"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
